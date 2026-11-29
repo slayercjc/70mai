@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             port = port,
             user = etUser.text.toString().trim().ifBlank { "anonymous" },
             password = etPass.text.toString(),
-            startDir = "/"
+            startDir = FtpRepo.SCAN_DIR
         )
     }
 

@@ -360,10 +360,27 @@ class FtpServer(
         }
 
         // ---------- 路径解析与安全 ----------
+        /** 兼容 ES 暴露的绝对路径：把 /storage/sdcard1/... 等前缀映射到外部存储根 */
+        private val PATH_PREFIXES = arrayOf(
+            "/storage/sdcard1/", "/storage/sdcard0/", "/storage/emulated/0/",
+            "/sdcard/", "/mnt/sdcard/"
+        )
+
         /** FTP 虚拟路径 -> 真实 File，禁止越出 rootDir */
         private fun resolve(path: String): File? {
             return try {
-                val virtual = if (path.startsWith("/")) normalize(path) else normalize("$cwd/$path")
+                var virtual = if (path.startsWith("/")) normalize(path) else normalize("$cwd/$path")
+                for (prefix in PATH_PREFIXES) {
+                    val p = prefix.trimEnd('/')
+                    if (virtual == p) {
+                        virtual = "/"
+                        break
+                    }
+                    if (virtual.startsWith(prefix)) {
+                        virtual = normalize("/" + virtual.substring(prefix.length))
+                        break
+                    }
+                }
                 val file = File(rootDir, virtual.trimStart('/'))
                 val real = file.canonicalPath
                 val root = rootDir.canonicalPath

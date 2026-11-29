@@ -28,7 +28,8 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnDownload: Button
     private lateinit var adapter: FileAdapter
 
-    private var currentPath = "/"
+    private var currentPath = FtpRepo.SCAN_DIR
+    private var scanRoot = FtpRepo.SCAN_DIR
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -65,12 +66,14 @@ class BrowserActivity : AppCompatActivity() {
         adapter = FileAdapter()
         listView.adapter = adapter
 
-        loadDir("/")
+        initScanDir()
 
         findViewById<View>(R.id.btn_up).setOnClickListener {
-            loadDir(if (currentPath == "/") "/" else parentOf(currentPath))
+            val parent = parentOf(currentPath)
+            if (isInside(parent) && parent != currentPath) loadDir(parent)
+            else toast("已在录像目录，不能继续往上")
         }
-        findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadAllVideos() }
+        findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
         findViewById<View>(R.id.btn_select_all).setOnClickListener {
             val videos = items.filter { it.isVideo && !it.isParent }
             val allSelected = videos.isNotEmpty() && videos.all { selected.containsKey(it.path) }
@@ -98,11 +101,33 @@ class BrowserActivity : AppCompatActivity() {
         super.onStop()
     }
 
+    /** 连接成功后自动定位录像目录，只展示这一处的内容 */
+    private fun initScanDir() {
+        tvDownloadStatus.text = "正在定位录像目录 ${FtpRepo.SCAN_DIR} …"
+        lifecycleScope.launch {
+            val dir = try {
+                FtpRepo.detectScanDir()
+            } catch (e: Exception) {
+                tvDownloadStatus.text = "定位目录失败：${e.message}"
+                FtpRepo.SCAN_DIR
+            }
+            scanRoot = dir
+            loadDir(dir)
+        }
+    }
+
+    private fun isInside(path: String): Boolean =
+        path == scanRoot || path.startsWith(scanRoot + "/")
+
     private fun loadDir(path: String) {
+        if (!isInside(path)) {
+            toast("只允许查看录像目录内的文件")
+            return
+        }
         tvDownloadStatus.text = "正在读取 $path …"
         lifecycleScope.launch {
             try {
-                val list = FtpRepo.list(path)
+                val list = FtpRepo.list(path).filter { !it.isParent || isInside(it.path) }
                 currentPath = path
                 items.clear()
                 items.addAll(list)
@@ -110,7 +135,7 @@ class BrowserActivity : AppCompatActivity() {
                 tvPath.text = path
                 tvCount.text = "${items.count { it.isVideo }} 个视频"
                 adapter.notifyDataSetChanged()
-                tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点文件夹进入，点视频名称可加入下载"
+                tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点视频名称勾选，点文件夹进入"
                 updateDownloadButton()
             } catch (e: Exception) {
                 tvDownloadStatus.text = "读取失败：${e.message}"
@@ -118,20 +143,21 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadAllVideos() {
-        tvDownloadStatus.text = "正在递归扫描全部视频（可能要几十秒）…"
+    /** 只看录像目录里的视频（含子目录），不再全盘递归 */
+    private fun loadVideosOnly() {
+        tvDownloadStatus.text = "正在扫描 $scanRoot 中的视频 …"
         lifecycleScope.launch {
             try {
-                val list = FtpRepo.collectVideos("/")
+                val list = FtpRepo.collectVideos(scanRoot, maxDepth = 3)
                 items.clear()
                 items.addAll(list)
                 selected.clear()
-                currentPath = "/（全部视频）"
+                currentPath = scanRoot
                 tvPath.text = currentPath
                 tvCount.text = "共 ${list.size} 个视频"
                 adapter.notifyDataSetChanged()
                 tvDownloadStatus.text =
-                    if (list.isEmpty()) "没找到视频文件，试试手动进目录看"
+                    if (list.isEmpty()) "该目录没找到视频文件"
                     else "找到 ${list.size} 个视频，勾选后下载"
                 updateDownloadButton()
             } catch (e: Exception) {

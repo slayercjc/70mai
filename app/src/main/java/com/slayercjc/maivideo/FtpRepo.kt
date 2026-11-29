@@ -14,12 +14,24 @@ import java.io.OutputStream
  */
 object FtpRepo {
 
+    /** 70迈录像固定目录：连接成功后只扫描这里，不再全盘递归 */
+    const val SCAN_DIR = "/storage/sdcard1/DCIM/Camera"
+
+    /** 不同 FTP 服务端暴露的路径不同，按优先级探测 */
+    private val SCAN_DIR_CANDIDATES = listOf(
+        SCAN_DIR,
+        "/storage/sdcard0/DCIM/Camera",
+        "/storage/emulated/0/DCIM/Camera",
+        "/sdcard/DCIM/Camera",
+        "/DCIM/Camera"
+    )
+
     data class Config(
         val host: String,
         val port: Int = 3721,
         val user: String = "anonymous",
         val password: String = "anonymous@",
-        val startDir: String = "/"
+        val startDir: String = SCAN_DIR
     ) : java.io.Serializable
 
     data class RemoteFile(
@@ -47,7 +59,8 @@ object FtpRepo {
             port = getInt("port", 3721),
             user = getString("user", "anonymous") ?: "anonymous",
             password = getString("pass", "anonymous@") ?: "anonymous@",
-            startDir = getString("startDir", "/") ?: "/"
+            // 兼容旧版本保存的 "/"，升级后自动切到录像目录
+            startDir = getString("startDir", SCAN_DIR)?.takeIf { it != "/" } ?: SCAN_DIR
         )
     }
 
@@ -129,6 +142,22 @@ object FtpRepo {
         return c
     }
 
+    /**
+     * 连接后定位录像目录的真实 FTP 路径。
+     * ES 的根目录是 /，路径为 /storage/sdcard1/DCIM/Camera；
+     * 内置 FTP Server 的根目录是外部存储，路径为 /DCIM/Camera（同时已支持绝对路径别名）。
+     */
+    @Synchronized
+    fun detectScanDir(): String {
+        val c = requireClient()
+        for (candidate in SCAN_DIR_CANDIDATES) {
+            try {
+                if (c.changeWorkingDirectory(candidate)) return candidate.trimEnd('/')
+            } catch (_: Exception) {}
+        }
+        return SCAN_DIR
+    }
+
     /** 列目录，自动在前面插入一个「返回上级」项 */
     @Synchronized
     fun list(path: String): List<RemoteFile> {
@@ -160,9 +189,9 @@ object FtpRepo {
         )
     }
 
-    /** 递归收集指定目录下所有视频（用于一键列出全部录像） */
+    /** 递归收集指定目录下所有视频（默认只限录像目录，不再全盘扫描） */
     @Synchronized
-    fun collectVideos(root: String, maxDepth: Int = 12, maxCount: Int = 5000): List<RemoteFile> {
+    fun collectVideos(root: String = SCAN_DIR, maxDepth: Int = 12, maxCount: Int = 5000): List<RemoteFile> {
         val c = requireClient()
         val out = mutableListOf<RemoteFile>()
         val queue = ArrayDeque<Pair<String, Int>>()

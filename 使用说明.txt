@@ -20,8 +20,8 @@
 二、APK 下载（GitHub 云编译已完成）
 -----------------------------------
 代码已推送到 https://github.com/slayercjc/70mai.git ，云端编译已成功。
-打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46220169260
-（或进仓库点 "Actions" → 最新一条绿色记录 #19；后续纯文档更新产生的运行产物代码相同）
+打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46581273238
+（或进仓库点 "Actions" → 最新一条绿色记录 #21；修复了连接时报 NetworkOnMainThreadException 的问题）
 
 页面拉到底 "Artifacts"，有两个 zip，分别下载：
   1. 70mai-mirror-ftpserver-apk  → 解压得 ftpserver-debug.apk（装后视镜）
@@ -118,6 +118,10 @@ Q：连接失败？
 A：① 后视镜 FTP 服务没启动；② IP 填错——用后视镜 FTP APP 显示的那个 IP；
    ③ 端口 3721；④ 账号保持匿名（anonymous / anonymous@）；
    ⑤ 手机和后视镜必须同网段。
+
+Q：连接失败显示 NetworkOnMainThreadException？
+A：这是旧版 APP 把 FTP 连接放在主线程导致的，Android 系统直接拦截。新版已把网络操作移到 IO 线程，
+   重新下载并安装最新编译的手机端 APK 即可，不需要改任何设置。
 
 Q：报 "setSoTimeout on a null object reference" 或连接失败？
 A：这是底层 TCP 没连上（旧版 APP 的错误提示很难懂，新版已改成人话）。按以下顺序排查：

@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class BrowserActivity : AppCompatActivity() {
@@ -29,7 +30,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var adapter: FileAdapter
 
     private var currentPath = FtpRepo.SCAN_DIR
-    private var scanRoot = FtpRepo.SCAN_DIR
+    @Volatile private var scanRoot = FtpRepo.SCAN_DIR
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -104,11 +105,12 @@ class BrowserActivity : AppCompatActivity() {
     /** 连接成功后自动定位录像目录，只展示这一处的内容 */
     private fun initScanDir() {
         tvDownloadStatus.text = "正在定位录像目录 ${FtpRepo.SCAN_DIR} …"
-        lifecycleScope.launch {
+        // FTP 目录探测属于网络操作，放 IO 线程执行
+        lifecycleScope.launch(Dispatchers.IO) {
             val dir = try {
                 FtpRepo.detectScanDir()
             } catch (e: Exception) {
-                tvDownloadStatus.text = "定位目录失败：${e.message}"
+                withUi { tvDownloadStatus.text = "定位目录失败：${e.message}" }
                 FtpRepo.SCAN_DIR
             }
             scanRoot = dir
@@ -125,20 +127,22 @@ class BrowserActivity : AppCompatActivity() {
             return
         }
         tvDownloadStatus.text = "正在读取 $path …"
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val list = FtpRepo.list(path).filter { !it.isParent || isInside(it.path) }
-                currentPath = path
-                items.clear()
-                items.addAll(list)
-                selected.clear() // 换目录清空勾选，避免误下
-                tvPath.text = path
-                tvCount.text = "${items.count { it.isVideo }} 个视频"
-                adapter.notifyDataSetChanged()
-                tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点视频名称勾选，点文件夹进入"
-                updateDownloadButton()
+                withUi {
+                    currentPath = path
+                    items.clear()
+                    items.addAll(list)
+                    selected.clear() // 换目录清空勾选，避免误下
+                    tvPath.text = path
+                    tvCount.text = "${items.count { it.isVideo }} 个视频"
+                    adapter.notifyDataSetChanged()
+                    tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点视频名称勾选，点文件夹进入"
+                    updateDownloadButton()
+                }
             } catch (e: Exception) {
-                tvDownloadStatus.text = "读取失败：${e.message}"
+                withUi { tvDownloadStatus.text = "读取失败：${e.message}" }
             }
         }
     }
@@ -146,22 +150,24 @@ class BrowserActivity : AppCompatActivity() {
     /** 只看录像目录里的视频（含子目录），不再全盘递归 */
     private fun loadVideosOnly() {
         tvDownloadStatus.text = "正在扫描 $scanRoot 中的视频 …"
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val list = FtpRepo.collectVideos(scanRoot, maxDepth = 3)
-                items.clear()
-                items.addAll(list)
-                selected.clear()
-                currentPath = scanRoot
-                tvPath.text = currentPath
-                tvCount.text = "共 ${list.size} 个视频"
-                adapter.notifyDataSetChanged()
-                tvDownloadStatus.text =
-                    if (list.isEmpty()) "该目录没找到视频文件"
-                    else "找到 ${list.size} 个视频，勾选后下载"
-                updateDownloadButton()
+                withUi {
+                    items.clear()
+                    items.addAll(list)
+                    selected.clear()
+                    currentPath = scanRoot
+                    tvPath.text = currentPath
+                    tvCount.text = "共 ${list.size} 个视频"
+                    adapter.notifyDataSetChanged()
+                    tvDownloadStatus.text =
+                        if (list.isEmpty()) "该目录没找到视频文件"
+                        else "找到 ${list.size} 个视频，勾选后下载"
+                    updateDownloadButton()
+                }
             } catch (e: Exception) {
-                tvDownloadStatus.text = "扫描失败：${e.message}"
+                withUi { tvDownloadStatus.text = "扫描失败：${e.message}" }
             }
         }
     }
@@ -204,6 +210,8 @@ class BrowserActivity : AppCompatActivity() {
         val i = t.lastIndexOf('/')
         return if (i <= 0) "/" else t.substring(0, i)
     }
+
+    private fun withUi(block: () -> Unit) = runOnUiThread(block)
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 

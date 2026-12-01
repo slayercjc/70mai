@@ -18,6 +18,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -175,17 +176,18 @@ class MainActivity : AppCompatActivity() {
     private fun startConnect() {
         val cfg = readConfig() ?: return
         setBusy(true, "正在连接 ${cfg.host}:${cfg.port} …")
-        lifecycleScope.launch {
+        // FTP 是网络操作，必须在 IO 线程执行；Android 禁止在主线程做 Socket 连接
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val banner = FtpRepo.connect(cfg)
-                FtpRepo.saveConfig(this@MainActivity, cfg)
-                if (!history.contains(cfg.host)) history.add(0, cfg.host)
-                prefs.edit().putString("history", history.joinToString(",")).apply()
-                refreshHistoryText()
-
-                withUi { setBusy(false, "$banner\n正在读取视频列表…") }
-                val intent = Intent(this@MainActivity, BrowserActivity::class.java)
-                startActivity(intent)
+                withUi {
+                    FtpRepo.saveConfig(this@MainActivity, cfg)
+                    if (!history.contains(cfg.host)) history.add(0, cfg.host)
+                    prefs.edit().putString("history", history.joinToString(",")).apply()
+                    refreshHistoryText()
+                    setBusy(false, "$banner\n正在读取视频列表…")
+                    startActivity(Intent(this@MainActivity, BrowserActivity::class.java))
+                }
             } catch (e: Exception) {
                 withUi {
                     setBusy(false)

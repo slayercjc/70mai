@@ -93,8 +93,11 @@ object FtpRepo {
         for (attempt in 1..2) {
             val c = FTPClient()
             c.connectTimeout = 10000
-            c.defaultTimeout = 20000
-            c.soTimeout = 30000
+            // defaultTimeout 会在 connect() 成功后自动应用到 socket 读超时。
+            // 切勿在 connect() 前调用 c.soTimeout=... ——此时 Commons Net 的
+            // 内部 socket 仍为 null，setSoTimeout 会抛 NPE（socket 为 null），
+            // 且发生在 try 块之外，绕开所有错误翻译，表现为"连接建立后立即断开"。
+            c.defaultTimeout = 30000
             c.controlEncoding = "UTF-8"
             // 老版 ES 的 FTP 常不响应 FEAT 命令，autodetectUTF8 会拖慢甚至卡住握手，关闭
             c.autodetectUTF8 = false

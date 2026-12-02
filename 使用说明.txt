@@ -20,8 +20,8 @@
 二、APK 下载（GitHub 云编译已完成）
 -----------------------------------
 代码已推送到 https://github.com/slayercjc/70mai.git ，云端编译已成功。
-打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46997192908
-（或进仓库点 "Actions" → 最新一条绿色记录。本版修复了真正的连接失败根因：手机端旧版在 FTP 连接前错误调用 setSoTimeout，此时底层 socket 尚未建立（为 null），Commons Net 必然抛 "setSoTimeout on a null object" 的 NPE，导致一直显示"连接建立后立即断开"。这次删除该行，并用电脑上完全相同的 Commons Net 库实测验证：删除前 100% 复现该错误、删除后握手全部通过。手机端原有加固仍在：ES FTP 兼容、PASV/NAT、多凭据、断线重连、目录自动定位、界面分行+错误红字；后视镜端的假启动修复也保留）
+打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46998670383
+（或进仓库点 "Actions" → 最新一条绿色记录。本版改动：浏览器不再锁定 /storage/sdcard1/DCIM/Camera 绝对路径，改为从 FTP 根目录 / 开始，可进入任意文件夹、逐级返回上级；点「当前目录找视频」递归搜索当前目录及子目录里的录像。上一版修复了连接失败根因：手机端旧版在 FTP 连接前错误调用 setSoTimeout，此时底层 socket 尚未建立（为 null），Commons Net 必然抛 "setSoTimeout on a null object" 的 NPE，导致一直显示"连接建立后立即断开"。这次删除该行，并用电脑上完全相同的 Commons Net 库实测验证：删除前 100% 复现该错误、删除后握手全部通过。手机端原有加固仍在：ES FTP 兼容、PASV/NAT、多凭据、断线重连、目录自动定位、界面分行+错误红字；后视镜端的假启动修复也保留）
 
 页面拉到底 "Artifacts"，有两个 zip，分别下载：
   1. 70mai-mirror-ftpserver-apk  → 解压得 ftpserver-debug.apk（装后视镜）

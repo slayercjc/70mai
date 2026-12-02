@@ -193,11 +193,23 @@ class MainActivity : AppCompatActivity() {
                 withUi {
                     setBusy(false)
                     tvStatus.setTextColor(Color.parseColor("#C62828"))
-                    tvStatus.text = "连接失败：${e.message ?: e.javaClass.simpleName}\n" +
+                    val raw = e.message ?: e.javaClass.simpleName ?: "未知错误"
+                    // Commons Net 在 socket 未建立时会抛 setSoTimeout/null 的原生 NPE，
+                    // 这里兜底翻译，并针对雷电模拟器给出专项引导，避免再出现看不懂的英文。
+                    val detail = if (
+                        raw.contains("null object reference", true) ||
+                        raw.contains("setSoTimeout", true)
+                    ) {
+                        "FTP 服务没有正常响应（连接建立后立即断开）\n" +
+                            "· 用雷电模拟器时必须开桥接模式，否则手机访问不到模拟器里的服务\n" +
+                            "· 若模拟器里同时开了 ES 的 FTP，会和本服务抢 3721 端口，请只留一个\n" +
+                            "· 确认后视镜端 APP 显示\"运行中\"，端口与这里填写的一致"
+                    } else raw
+                    tvStatus.text = "连接失败：$detail\n" +
                         "排查：\n" +
-                        "① 后视镜 ES 的 FTP 是否已启动（每次都要开）\n" +
-                        "② IP 是否为当前地址\n" +
-                        "③ 端口是否为 ES 显示的数字（老版默认 3721）\n" +
+                        "① 后视镜 FTP 是否已启动\n" +
+                        "② IP 是否为当前地址（模拟器要用桥接后的 IP）\n" +
+                        "③ 端口是否为 FTP 服务显示的数字（默认 3721）\n" +
                         "④ 账号保持匿名"
                 }
             }

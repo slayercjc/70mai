@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,6 +26,8 @@ class MainActivity : Activity() {
 
     private lateinit var tvStatus: TextView
     private lateinit var btnToggle: Button
+    private lateinit var etPort: EditText
+    private var activePort: Int = FtpService.DEFAULT_PORT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +61,28 @@ class MainActivity : Activity() {
         }
         root.addView(tvStatus)
 
+        // 端口设置：默认 3721；若 ES 的 FTP 也开着，可改成 3722 等值避免冲突
+        val portLabel = TextView(this).apply {
+            text = "FTP 端口（默认 3721；如与 ES 冲突可改）"
+            textSize = 14f
+            setTextColor(Color.parseColor("#555555"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+        }
+        root.addView(portLabel)
+
+        activePort = FtpService.savedPort(this)
+        etPort = EditText(this).apply {
+            setText(activePort.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        root.addView(etPort)
+
         btnToggle = Button(this).apply {
             text = "启动 FTP 服务"
             textSize = 16f
@@ -90,33 +115,44 @@ class MainActivity : Activity() {
 
     private fun refreshStatus() {
         val ip = deviceIpAddress()
-        val running = isServiceRunning()
+        val running = isServiceRunning(activePort)
         tvStatus.text =
             "本机 IP：$ip\n" +
-            "端口：3721\n" +
+            "端口：$activePort\n" +
             "服务状态：${if (running) "运行中 ✓" else "未运行"}\n\n" +
-            "手机端 APP 连接地址：\nftp://$ip:3721"
+            "手机端 APP 连接地址：\nftp://$ip:$activePort"
         btnToggle.text = if (running) "停止 FTP 服务" else "启动 FTP 服务"
+        etPort.isEnabled = !running
     }
 
     private fun toggleService() {
-        val running = isServiceRunning()
+        val running = isServiceRunning(activePort)
         val i = Intent(this, FtpService::class.java)
         i.action = if (running) FtpService.ACTION_STOP else FtpService.ACTION_START
+        if (!running) {
+            val port = etPort.text.toString().trim().toIntOrNull() ?: FtpService.DEFAULT_PORT
+            if (port !in 1024..65535) {
+                Toast.makeText(this, "端口需在 1024~65535 之间", Toast.LENGTH_SHORT).show()
+                return
+            }
+            activePort = port
+            FtpService.savePort(this, port)
+            i.putExtra(FtpService.EXTRA_PORT, port)
+        }
         try {
             if (!running && Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-            Toast.makeText(this, if (running) "已停止" else "已启动", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, if (running) "已停止" else "已启动 :$activePort", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "操作失败：${e.message}", Toast.LENGTH_LONG).show()
         }
         tvStatus.postDelayed({ refreshStatus() }, 500)
     }
 
-    private fun isServiceRunning(): Boolean {
-        // 用一个轻量 TCP 探测判断 3721 是否在监听，避免依赖系统 API 差异
+    private fun isServiceRunning(port: Int): Boolean {
+        // 用一个轻量 TCP 探测判断端口是否在监听，避免依赖系统 API 差异
         return try {
             val s = java.net.Socket()
-            s.connect(java.net.InetSocketAddress("127.0.0.1", 3721), 300)
+            s.connect(java.net.InetSocketAddress("127.0.0.1", port), 300)
             s.close()
             true
         } catch (_: Exception) {
@@ -154,13 +190,17 @@ class MainActivity : Activity() {
     }
 
     private fun buildHelpText(): String {
-        return "使用说明：\n" +
-            "1. 本 APP 安装到后视镜后，开机自动启动 FTP 服务。\n" +
-            "2. 手机开热点，后视镜 WiFi 连上手机热点。\n" +
-            "3. 在上方查看后视镜拿到的 IP。\n" +
-            "4. 手机端 APP 填入该 IP + 端口 3721 即可下载录像，无需再开 ES。\n\n" +
-            "注意：若服务未自动启动，可点上方按钮手动启动，\n" +
-            "并在系统设置中允许本 APP 自启动 / 后台运行。"
+        return "两种方案二选一：\n" +
+            "A. 用本 APP（推荐，免 ES 操作）：\n" +
+            "   装好后开机自动开 FTP，手机填上方 IP + 端口即可下载。\n" +
+            "B. 继续用 ES：\n" +
+            "   关掉本服务，在 ES 里开「PC 网络/远程管理」的 FTP，\n" +
+            "   手机填 ES 显示的 IP + 端口（老版多为 3721）。\n\n" +
+            "注意：本服务与 ES 的 FTP 不能占用同一端口。\n" +
+            "若开了 ES 又开本服务导致启动失败，把端口改成 3722，\n" +
+            "手机端也填 3722 即可。两者不冲突。\n\n" +
+            "若服务未自启：点上方按钮手动启动，并在系统设置中\n" +
+            "允许本 APP 自启动 / 后台运行。"
     }
 
     private fun requestStoragePermissionIfNeeded() {

@@ -47,9 +47,11 @@ class FtpServer(
     fun start() {
         if (running) return
         running = true
-        pool = Executors.newCachedThreadPool()
+        // 有界线程池：最多 8 个并发客户端，避免恶意/异常连接耗尽线程（借鉴成熟 FTP Server 的做法）
+        pool = Executors.newFixedThreadPool(8)
         try {
             val ss = ServerSocket(port)
+            ss.reuseAddress = true
             serverSocket = ss
             while (running) {
                 val client = try {
@@ -58,6 +60,8 @@ class FtpServer(
                     if (running) continue else break
                 }
                 try {
+                    // 控制连接空闲 2 分钟自动断开，防止半开连接长期占用线程
+                    client.soTimeout = 120000
                     pool?.execute(ClientSession(client))
                 } catch (_: Exception) {
                     try { client.close() } catch (_: Exception) {}
@@ -94,7 +98,6 @@ class FtpServer(
 
         override fun run() {
             try {
-                socket.soTimeout = 0
                 reply(220, "70mai Mirror FTP Server ready")
                 while (running && !socket.isClosed) {
                     val line = reader.readLine() ?: break
@@ -140,9 +143,12 @@ class FtpServer(
                     writer.write(" MDTM\r\n")
                     writer.write(" SIZE\r\n")
                     writer.write(" REST STREAM\r\n")
+                    writer.write(" PASV\r\n")
+                    writer.write(" EPSV\r\n")
                     writer.write("211 End\r\n")
                     writer.flush()
                 }
+                // OPTS UTF8 ON/OFF：标准 FTP 要求明确回应；不区分也回 200，兼容各类客户端
                 "OPTS" -> reply(200, "OK")
                 "TYPE" -> reply(200, "Type set to ${arg.uppercase(Locale.US)}")
                 "NOOP" -> reply(200, "OK")
@@ -336,9 +342,19 @@ class FtpServer(
                 }
                 val out = BufferedOutputStream(data.getOutputStream(), 64 * 1024)
                 input = BufferedInputStream(FileInputStream(f), 64 * 1024)
-                var skipped = 0L
                 if (restOffset > 0) {
-                    skipped = try { input.skip(restOffset) } catch (_: Exception) { 0L }
+                    // FileInputStream.skip() 可能少跳，必须循环跳满，否则断点续传数据错位导致文件损坏
+                    var remaining = restOffset
+                    while (remaining > 0) {
+                        val n = input.skip(remaining)
+                        if (n <= 0L) {
+                            // skip 返回 0 时用读取推进，避免死循环
+                            if (input.read() < 0) break
+                            remaining--
+                        } else {
+                            remaining -= n
+                        }
+                    }
                 }
                 restOffset = 0L
                 val buf = ByteArray(64 * 1024)

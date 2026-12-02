@@ -20,8 +20,8 @@
 二、APK 下载（GitHub 云编译已完成）
 -----------------------------------
 代码已推送到 https://github.com/slayercjc/70mai.git ，云端编译已成功。
-打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46788376617
-（或进仓库点 "Actions" → 最新一条绿色记录；已修复连接时报 setSoTimeout/null 的 FTP 握手问题）
+打开这次运行：https://github.com/slayercjc/70mai/actions/runs/46975800444
+（或进仓库点 "Actions" → 最新一条绿色记录。本版针对老版 ES FTP 做了全面加固：兼容老服务器握手、PASV/NAT 地址、多组匿名凭据、连接断开自动重连、录像目录自动定位；界面说明也改为逐条分行、错误红色显示）
 
 页面拉到底 "Artifacts"，有两个 zip，分别下载：
   1. 70mai-mirror-ftpserver-apk  → 解压得 ftpserver-debug.apk（装后视镜）

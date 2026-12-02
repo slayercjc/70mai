@@ -50,6 +50,10 @@ object FtpRepo {
     @Volatile
     private var client: FTPClient? = null
 
+    /** 记住最近一次成功配置，连接被服务端空闲断开后可自动重连 */
+    @Volatile
+    private var lastConfig: Config? = null
+
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("maivideo", Context.MODE_PRIVATE)
 
@@ -88,23 +92,42 @@ object FtpRepo {
         var lastError: Exception? = null
         for (attempt in 1..2) {
             val c = FTPClient()
-            c.connectTimeout = 8000
-            c.defaultTimeout = 15000
-            c.soTimeout = 20000
+            c.connectTimeout = 10000
+            c.defaultTimeout = 20000
+            c.soTimeout = 30000
             c.controlEncoding = "UTF-8"
-            c.autodetectUTF8 = true
+            // 老版 ES 的 FTP 常不响应 FEAT 命令，autodetectUTF8 会拖慢甚至卡住握手，关闭
+            c.autodetectUTF8 = false
+            // 手机热点/NAT 下，ES 返回的 PASV 数据地址可能与控制连接地址不一致，
+            // Commons Net 默认会校验并拒绝该数据连接。关闭校验是移动网络下的标准做法。
+            c.setRemoteVerificationEnabled(false)
             var loginFailed = false
             try {
                 c.connect(cfg.host, cfg.port)
                 val system = try { c.systemName } catch (_: Exception) { null }
-                val ok = c.login(cfg.user, cfg.password)
+
+                // 依次尝试几组匿名凭据：老版 ES 对 anonymous 的密码要求不一致
+                val cred = listOf(
+                    cfg.user to cfg.password,
+                    "anonymous" to "anonymous",
+                    "anonymous" to "",
+                    "anonymous" to "anonymous@"
+                ).distinct()
+                var ok = false
+                for ((u, p) in cred) {
+                    ok = try { c.login(u, p) } catch (_: Exception) { false }
+                    if (ok) break
+                }
                 if (!ok) {
                     loginFailed = true
-                    throw IOException("登录失败：用户名或密码不正确（可尝试 anonymous / anonymous@）")
+                    throw IOException("登录失败：ES 拒绝了所有匿名凭据，请确认 FTP 服务允许匿名访问")
                 }
                 c.enterLocalPassiveMode()
                 c.setFileType(FTP.BINARY_FILE_TYPE)
+                // 登录后立刻 NOOP 一次，确认控制通道真的活着（避免"连上却是假连接"）
+                if (!c.sendNoOp()) throw IOException("FTP 控制通道无响应，请重试")
                 client = c
+                lastConfig = cfg
                 return system?.takeIf { it.isNotBlank() } ?: "FTP 连接成功"
             } catch (e: Exception) {
                 lastError = e
@@ -164,12 +187,6 @@ object FtpRepo {
         client = null
     }
 
-    private fun requireClient(): FTPClient {
-        val c = client ?: throw IOException("尚未连接，请先点【连接】")
-        if (!c.isConnected) throw IOException("连接已断开，请重新连接")
-        return c
-    }
-
     /**
      * 连接后定位录像目录的真实 FTP 路径。
      * ES 的根目录是 /，路径为 /storage/sdcard1/DCIM/Camera；
@@ -178,19 +195,81 @@ object FtpRepo {
     @Synchronized
     fun detectScanDir(): String {
         val c = requireClient()
+        // 1) 按优先级直接切换绝对路径
         for (candidate in SCAN_DIR_CANDIDATES) {
             try {
                 if (c.changeWorkingDirectory(candidate)) return candidate.trimEnd('/')
             } catch (_: Exception) {}
         }
+        // 2) 兜底：从根目录逐层找名为 DCIM、Camera 的目录，适配任意路径映射
+        try {
+            for (dcim in findDirs(c, "/", "DCIM", 3)) {
+                for (cam in findDirs(c, dcim, "Camera", 2)) {
+                    return cam.trimEnd('/')
+                }
+            }
+        } catch (_: Exception) {}
+        // 3) 都找不到时返回默认路径，让 list() 给出明确的"路径不存在"提示
         return SCAN_DIR
     }
 
-    /** 列目录，自动在前面插入一个「返回上级」项 */
+    /** 在 dir 之下（含自身）按名字查找目录，限制深度与总访问量，返回最多 limit 个 */
+    private fun findDirs(c: FTPClient, dir: String, target: String, depth: Int, limit: Int = 8): List<String> {
+        val out = mutableListOf<String>()
+        var visited = 0
+        val maxVisited = 60 // 防止目录树过大时长时间卡住
+        fun walk(d: String, lv: Int) {
+            if (out.size >= limit || lv > depth || visited >= maxVisited) return
+            visited++
+            val arr = try { c.listFiles(d) } catch (_: Exception) { null } ?: return
+            for (f: FTPFile in arr) {
+                if (!f.isDirectory || f.name == "." || f.name == "..") continue
+                val full = join(d, f.name)
+                if (f.name.equals(target, ignoreCase = true)) out += full
+                if (lv < depth && visited < maxVisited) walk(full, lv + 1)
+            }
+        }
+        walk(dir, 0)
+        return out
+    }
+
+    /**
+     * 确保控制连接可用；若被服务端空闲断开，用最近一次配置自动重连。
+     * 这样用户在列表页停留较久后再下载，也不会因假连接失败。
+     */
+    @Synchronized
+    private fun requireClient(): FTPClient {
+        val cur = client
+        if (cur != null && cur.isConnected) return cur
+        val cfg = lastConfig
+        if (cfg != null) {
+            try {
+                connect(cfg)
+                return client ?: throw IOException("连接已断开，请返回重试")
+            } catch (_: Exception) {}
+        }
+        throw IOException("连接已断开，请返回重新连接")
+    }
+
+    /** 列目录，自动在前面插入一个「返回上级」项；读取异常时自动重连重试一次 */
     @Synchronized
     fun list(path: String): List<RemoteFile> {
-        val c = requireClient()
-        val arr = c.listFiles(path) ?: throw IOException("无法读取目录：$path（路径不存在或权限不足）")
+        var arr = try {
+            requireClient().listFiles(path)
+        } catch (e: Exception) {
+            // 可能是连接被服务端中途断开：强制重连后再读一次
+            disconnect()
+            try { requireClient() } catch (_: Exception) {}
+            try { requireClient().listFiles(path) } catch (_: Exception) { null }
+        }
+        if (arr == null) {
+            // 再试一次：有的 ES 对 PASV 偶发失败，退回默认被动模式重读
+            try {
+                requireClient().enterLocalPassiveMode()
+                arr = requireClient().listFiles(path)
+            } catch (_: Exception) {}
+        }
+        if (arr == null) throw IOException("无法读取目录：$path（路径不存在、权限不足或连接不稳定）")
 
         val result = mutableListOf<RemoteFile>()
         if (path != "/" && path.isNotBlank()) {

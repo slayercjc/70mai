@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
@@ -191,8 +192,13 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 withUi {
                     setBusy(false)
+                    tvStatus.setTextColor(Color.parseColor("#C62828"))
                     tvStatus.text = "连接失败：${e.message ?: e.javaClass.simpleName}\n" +
-                        "排查：① 后视镜 ES 的 FTP 是否已启动（每次都要开）；② IP 是否为当前地址；③ 端口是否为 ES 显示的数字（老版默认 3721）；④ 账号保持匿名。"
+                        "排查：\n" +
+                        "① 后视镜 ES 的 FTP 是否已启动（每次都要开）\n" +
+                        "② IP 是否为当前地址\n" +
+                        "③ 端口是否为 ES 显示的数字（老版默认 3721）\n" +
+                        "④ 账号保持匿名"
                 }
             }
         }
@@ -202,7 +208,11 @@ class MainActivity : AppCompatActivity() {
         btnScan.isEnabled = !busy
         btnConnect.isEnabled = !busy
         progressBar.visibility = if (busy) View.VISIBLE else View.GONE
-        if (busy) progressBar.isIndeterminate = true
+        if (busy) {
+            progressBar.isIndeterminate = true
+            // 重新发起操作时恢复默认文字颜色，避免上一次的红色失败提示残留
+            tvStatus.setTextColor(Color.parseColor("#37474F"))
+        }
         if (message != null) tvStatus.text = message
     }
 

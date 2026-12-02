@@ -14,7 +14,7 @@ import java.io.OutputStream
  */
 object FtpRepo {
 
-    /** 70迈录像固定目录：连接成功后只扫描这里，不再全盘递归 */
+    /** 70迈录像常见目录（仅作参考；浏览器默认从根目录 / 开始，不再锁定此绝对路径） */
     const val SCAN_DIR = "/storage/sdcard1/DCIM/Camera"
 
     /** 不同 FTP 服务端暴露的路径不同，按优先级探测 */
@@ -31,7 +31,7 @@ object FtpRepo {
         val port: Int = 3721,
         val user: String = "anonymous",
         val password: String = "anonymous@",
-        val startDir: String = SCAN_DIR
+        val startDir: String = "/"
     ) : java.io.Serializable
 
     data class RemoteFile(
@@ -63,8 +63,8 @@ object FtpRepo {
             port = getInt("port", 3721),
             user = getString("user", "anonymous") ?: "anonymous",
             password = getString("pass", "anonymous@") ?: "anonymous@",
-            // 兼容旧版本保存的 "/"，升级后自动切到录像目录
-            startDir = getString("startDir", SCAN_DIR)?.takeIf { it != "/" } ?: SCAN_DIR
+            // 尊重用户上次停留的目录；默认根目录 /，允许自由浏览所有目录
+            startDir = getString("startDir", "/") ?: "/"
         )
     }
 

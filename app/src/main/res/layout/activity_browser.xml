@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="视频列表"
+            android:text="文件浏览"
             android:textColor="#FFFFFF"
             android:textSize="17sp"
             android:textStyle="bold" />
@@ -62,7 +62,7 @@
             android:layout_height="42dp"
             android:layout_marginLeft="8dp"
             android:layout_weight="1"
-            android:text="只看目录视频"
+            android:text="当前目录找视频"
             android:textSize="13sp" />
 
         <Button

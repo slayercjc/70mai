@@ -29,8 +29,7 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnDownload: Button
     private lateinit var adapter: FileAdapter
 
-    private var currentPath = FtpRepo.SCAN_DIR
-    @Volatile private var scanRoot = FtpRepo.SCAN_DIR
+    private var currentPath = "/"
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -67,12 +66,15 @@ class BrowserActivity : AppCompatActivity() {
         adapter = FileAdapter()
         listView.adapter = adapter
 
-        initScanDir()
+        // 从 FTP 根目录开始，可自由浏览所有目录
+        loadDir("/")
 
         findViewById<View>(R.id.btn_up).setOnClickListener {
-            val parent = parentOf(currentPath)
-            if (isInside(parent) && parent != currentPath) loadDir(parent)
-            else toast("已在录像目录，不能继续往上")
+            if (currentPath == "/") {
+                toast("已经在根目录了")
+            } else {
+                loadDir(parentOf(currentPath))
+            }
         }
         findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
         findViewById<View>(R.id.btn_select_all).setOnClickListener {
@@ -102,34 +104,12 @@ class BrowserActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    /** 连接成功后自动定位录像目录，只展示这一处的内容 */
-    private fun initScanDir() {
-        tvDownloadStatus.text = "正在定位录像目录 ${FtpRepo.SCAN_DIR} …"
-        // FTP 目录探测属于网络操作，放 IO 线程执行
-        lifecycleScope.launch(Dispatchers.IO) {
-            val dir = try {
-                FtpRepo.detectScanDir()
-            } catch (e: Exception) {
-                withUi { tvDownloadStatus.text = "定位目录失败：${e.message}" }
-                FtpRepo.SCAN_DIR
-            }
-            scanRoot = dir
-            loadDir(dir)
-        }
-    }
-
-    private fun isInside(path: String): Boolean =
-        path == scanRoot || path.startsWith(scanRoot + "/")
-
+    /** 读取任意目录：从根 / 开始，不再限定绝对路径 */
     private fun loadDir(path: String) {
-        if (!isInside(path)) {
-            toast("只允许查看录像目录内的文件")
-            return
-        }
         tvDownloadStatus.text = "正在读取 $path …"
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val list = FtpRepo.list(path).filter { !it.isParent || isInside(it.path) }
+                val list = FtpRepo.list(path)
                 withUi {
                     currentPath = path
                     items.clear()
@@ -147,22 +127,22 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
-    /** 只看录像目录里的视频（含子目录），不再全盘递归 */
+    /** 递归扫描当前目录（含子目录）里的所有视频 */
     private fun loadVideosOnly() {
-        tvDownloadStatus.text = "正在扫描 $scanRoot 中的视频 …"
+        val root = currentPath
+        tvDownloadStatus.text = "正在扫描 $root 及其子目录中的视频 …"
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val list = FtpRepo.collectVideos(scanRoot, maxDepth = 3)
+                val list = FtpRepo.collectVideos(root, maxDepth = 6)
                 withUi {
                     items.clear()
                     items.addAll(list)
                     selected.clear()
-                    currentPath = scanRoot
-                    tvPath.text = currentPath
+                    tvPath.text = "$root （含子目录）"
                     tvCount.text = "共 ${list.size} 个视频"
                     adapter.notifyDataSetChanged()
                     tvDownloadStatus.text =
-                        if (list.isEmpty()) "该目录没找到视频文件"
+                        if (list.isEmpty()) "该目录及其子目录没找到视频文件"
                         else "找到 ${list.size} 个视频，勾选后下载"
                     updateDownloadButton()
                 }
@@ -247,10 +227,10 @@ class BrowserActivity : AppCompatActivity() {
             )
 
             view.setOnClickListener {
-                if (!selectable) {
-                    loadDir(file.path)
-                } else {
-                    toggle(file)
+                when {
+                    file.isDir -> loadDir(file.path)
+                    selectable -> toggle(file)
+                    else -> toast("这是普通文件，暂不支持下载；只有视频可以勾选下载")
                 }
             }
             return view

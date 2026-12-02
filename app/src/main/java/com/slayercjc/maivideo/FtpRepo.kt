@@ -74,37 +74,65 @@ object FtpRepo {
             .apply()
     }
 
-    /** 测试连接，成功返回欢迎信息/系统标识，失败抛异常 */
+    /**
+     * 测试连接，成功返回欢迎信息/系统标识，失败抛异常。
+     *
+     * 注意：不要在这里先做独立的 TCP 探测。ES 老版 FTP 通常只允许一个客户端，
+     * 额外探测会占掉唯一连接名额，导致紧接着的 FTP 握手被服务端立即关闭，
+     * 表现为 Commons Net 的 "setSoTimeout ... null object reference"。
+     * 因此直接握手，失败后短暂等待再重试一次。
+     */
     @Synchronized
     fun connect(cfg: Config): String {
         disconnect()
-        // 先做一次纯 TCP 探测：Commons Net 在连接失败时会抛出难以理解的
-        // "setSoTimeout on a null object" 错误，这里提前拦截并给出明确原因。
-        probeTcp(cfg.host, cfg.port)
-
-        val c = FTPClient()
-        c.connectTimeout = 8000
-        c.defaultTimeout = 15000
-        c.soTimeout = 20000
-        c.controlEncoding = "UTF-8"
-        c.autodetectUTF8 = true
-
-        try {
-            c.connect(cfg.host, cfg.port)
-        } catch (e: Exception) {
-            try { c.disconnect() } catch (_: Exception) {}
-            throw IOException("FTP 握手失败：${e.message ?: e.javaClass.simpleName}（检查 IP/端口是否正确）")
+        var lastError: Exception? = null
+        for (attempt in 1..2) {
+            val c = FTPClient()
+            c.connectTimeout = 8000
+            c.defaultTimeout = 15000
+            c.soTimeout = 20000
+            c.controlEncoding = "UTF-8"
+            c.autodetectUTF8 = true
+            var loginFailed = false
+            try {
+                c.connect(cfg.host, cfg.port)
+                val system = try { c.systemName } catch (_: Exception) { null }
+                val ok = c.login(cfg.user, cfg.password)
+                if (!ok) {
+                    loginFailed = true
+                    throw IOException("登录失败：用户名或密码不正确（可尝试 anonymous / anonymous@）")
+                }
+                c.enterLocalPassiveMode()
+                c.setFileType(FTP.BINARY_FILE_TYPE)
+                client = c
+                return system?.takeIf { it.isNotBlank() } ?: "FTP 连接成功"
+            } catch (e: Exception) {
+                lastError = e
+                try { c.disconnect() } catch (_: Exception) {}
+                if (loginFailed) throw e
+                if (attempt == 1) {
+                    try { Thread.sleep(800) } catch (_: InterruptedException) {}
+                }
+            }
         }
-        val system = try { c.systemName } catch (_: Exception) { null }
-        val ok = c.login(cfg.user, cfg.password)
-        if (!ok) {
-            c.disconnect()
-            throw IOException("登录失败：用户名或密码不正确（可尝试 anonymous / anonymous@）")
+        throw IOException(friendlyConnectError(cfg, lastError))
+    }
+
+    /**
+     * 把 Commons Net 的底层异常翻译成可操作的提示。
+     * 失败后单独探测端口，用于区分「端口没开」和「端口开着但 FTP 握手失败」。
+     */
+    private fun friendlyConnectError(cfg: Config, e: Exception?): String {
+        val raw = e?.message ?: e?.javaClass?.simpleName ?: "未知错误"
+        return try {
+            probeTcp(cfg.host, cfg.port)
+            "FTP 端口 ${cfg.port} 能连通，但 FTP 握手失败（$raw）。\n" +
+                "可能原因：① 该端口不是 FTP（以 ES 显示的 FTP 地址/端口为准）；" +
+                "② ES 只允许一个客户端，先断开电脑或其他手机上的连接再试；" +
+                "③ 后视镜 FTP 刚启动，等几秒重试；④ 后视镜系统较老，尝试重启 ES 的 FTP 服务。"
+        } catch (pe: IOException) {
+            pe.message ?: "连接失败：$raw"
         }
-        c.enterLocalPassiveMode()
-        c.setFileType(FTP.BINARY_FILE_TYPE)
-        client = c
-        return system?.takeIf { it.isNotBlank() } ?: "FTP 连接成功"
     }
 
     /**

@@ -44,15 +44,39 @@ class FtpServer(
 
     val isRunning: Boolean get() = running
 
-    fun start() {
-        if (running) return
+    /**
+     * 启动服务。onBound 在端口绑定后立即回调：
+     *   ok=true  端口已监听，服务进入 accept 循环
+     *   ok=false 绑定失败，err 为可读原因（端口被占用 / 权限不足等）
+     * 这样上层不再靠"猜"判断服务是否真的起来了。
+     */
+    fun start(onBound: ((Boolean, String?) -> Unit)? = null) {
+        if (running) {
+            onBound?.invoke(true, null)
+            return
+        }
+        // 先绑定端口：绑定结果同步确定，再由调用方放到子线程跑 accept 循环
+        val ss = try {
+            ServerSocket(port).also { it.reuseAddress = true }
+        } catch (e: java.net.BindException) {
+            onBound?.invoke(false, "端口 $port 已被占用，请改成其他端口（如 ${port + 1}）并重启服务")
+            running = false
+            return
+        } catch (e: SecurityException) {
+            onBound?.invoke(false, "没有权限监听端口 $port，请改用 1024 以上端口")
+            running = false
+            return
+        } catch (e: Exception) {
+            onBound?.invoke(false, "端口 $port 绑定失败：${e.message ?: e.javaClass.simpleName}")
+            running = false
+            return
+        }
+        serverSocket = ss
         running = true
-        // 有界线程池：最多 8 个并发客户端，避免恶意/异常连接耗尽线程（借鉴成熟 FTP Server 的做法）
+        // 有界线程池：最多 8 个并发客户端，避免恶意/异常连接耗尽线程
         pool = Executors.newFixedThreadPool(8)
+        onBound?.invoke(true, null)
         try {
-            val ss = ServerSocket(port)
-            ss.reuseAddress = true
-            serverSocket = ss
             while (running) {
                 val client = try {
                     ss.accept()
@@ -60,7 +84,6 @@ class FtpServer(
                     if (running) continue else break
                 }
                 try {
-                    // 控制连接空闲 2 分钟自动断开，防止半开连接长期占用线程
                     client.soTimeout = 120000
                     pool?.execute(ClientSession(client))
                 } catch (_: Exception) {
@@ -70,7 +93,7 @@ class FtpServer(
         } catch (_: Exception) {
             running = false
         } finally {
-            try { serverSocket?.close() } catch (_: Exception) {}
+            try { ss.close() } catch (_: Exception) {}
             serverSocket = null
         }
     }

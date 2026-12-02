@@ -2,7 +2,10 @@ package com.slayercjc.ftpserver
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -28,6 +31,19 @@ class MainActivity : Activity() {
     private lateinit var btnToggle: Button
     private lateinit var etPort: EditText
     private var activePort: Int = FtpService.DEFAULT_PORT
+
+    /** 服务真实状态通过广播回传，不再靠 TCP 探测"猜" */
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val (state, msg, port) = FtpService.readState(this@MainActivity)
+            activePort = port
+            refreshStatus(state, msg)
+            when (state) {
+                "running" -> Toast.makeText(this@MainActivity, "FTP 服务已就绪 :$port", Toast.LENGTH_SHORT).show()
+                "error" -> Toast.makeText(this@MainActivity, "启动失败：$msg", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,23 +126,50 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
+        try {
+            registerReceiver(stateReceiver, IntentFilter(FtpService.ACTION_STATE))
+        } catch (_: Exception) {}
+        val (state, msg, port) = FtpService.readState(this)
+        activePort = port
+        refreshStatus(state, msg)
+    }
+
+    override fun onPause() {
+        try { unregisterReceiver(stateReceiver) } catch (_: Exception) {}
+        super.onPause()
     }
 
     private fun refreshStatus() {
+        val (state, msg, port) = FtpService.readState(this)
+        activePort = port
+        refreshStatus(state, msg)
+    }
+
+    private fun refreshStatus(state: String, msg: String) {
         val ip = deviceIpAddress()
-        val running = isServiceRunning(activePort)
+        val running = state == "running"
+        val statusLine = when (state) {
+            "running" -> "服务状态：运行中 ✓"
+            "starting" -> "服务状态：启动中…"
+            "error" -> "服务状态：启动失败 ✗"
+            else -> "服务状态：未运行"
+        }
+        val msgLine = if (msg.isNotBlank() && (state == "error" || state == "starting")) "\n$msg\n" else ""
         tvStatus.text =
             "本机 IP：$ip\n" +
             "端口：$activePort\n" +
-            "服务状态：${if (running) "运行中 ✓" else "未运行"}\n\n" +
+            statusLine + msgLine + "\n" +
             "手机端 APP 连接地址：\nftp://$ip:$activePort"
+        tvStatus.setTextColor(
+            if (state == "error") Color.parseColor("#C62828") else Color.parseColor("#333333")
+        )
         btnToggle.text = if (running) "停止 FTP 服务" else "启动 FTP 服务"
-        etPort.isEnabled = !running
+        etPort.isEnabled = !running && state != "starting"
     }
 
     private fun toggleService() {
-        val running = isServiceRunning(activePort)
+        val (state, _, _) = FtpService.readState(this)
+        val running = state == "running"
         val i = Intent(this, FtpService::class.java)
         i.action = if (running) FtpService.ACTION_STOP else FtpService.ACTION_START
         if (!running) {
@@ -141,23 +184,12 @@ class MainActivity : Activity() {
         }
         try {
             if (!running && Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-            Toast.makeText(this, if (running) "已停止" else "已启动 :$activePort", Toast.LENGTH_SHORT).show()
+            // 不再提前弹"已启动"——真实结果由服务的状态广播回传（成功/失败都会显示）
         } catch (e: Exception) {
+            FtpService.notifyState(this, "error", "启动服务失败：${e.message ?: e.javaClass.simpleName}", activePort)
             Toast.makeText(this, "操作失败：${e.message}", Toast.LENGTH_LONG).show()
         }
-        tvStatus.postDelayed({ refreshStatus() }, 500)
-    }
-
-    private fun isServiceRunning(port: Int): Boolean {
-        // 用一个轻量 TCP 探测判断端口是否在监听，避免依赖系统 API 差异
-        return try {
-            val s = java.net.Socket()
-            s.connect(java.net.InetSocketAddress("127.0.0.1", port), 300)
-            s.close()
-            true
-        } catch (_: Exception) {
-            false
-        }
+        tvStatus.postDelayed({ refreshStatus() }, 600)
     }
 
     private fun deviceIpAddress(): String {

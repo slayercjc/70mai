@@ -107,7 +107,7 @@ class MainActivity : Activity() {
         tvStatus = TextView(this).apply {
             textSize = 14f
             setTextColor(Color.parseColor("#37474F"))
-            lineSpacingExtra = dp(3).toFloat()
+            setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(0, dp(12), 0, 0)
         }
         statusCard.addView(tvStatus)
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
             text = "想让后视镜重启后 FTP 自动开启，需要在系统设置里允许本 APP 自启动 / 后台运行。不同系统叫法不同，点下方按钮直接跳转。",
             textSize = 13f
             setTextColor(Color.parseColor("#546E7A"))
-            lineSpacingExtra = dp(3).toFloat()
+            setLineSpacing(dp(3).toFloat(), 1f)
         })
         val btnAutoStart = Button(this).apply {
             text = "去开启自启动权限"

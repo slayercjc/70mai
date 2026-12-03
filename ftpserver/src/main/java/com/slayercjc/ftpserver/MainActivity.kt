@@ -185,7 +185,7 @@ class MainActivity : Activity() {
             ).apply { bottomMargin = dp(8) }
         })
         autoCard.addView(TextView(this).apply {
-            text = "想让后视镜重启后 FTP 自动开启，需要在系统设置里允许本 APP 自启动 / 后台运行。不同系统叫法不同，点下方按钮直接跳转。",
+            text = "想让后视镜重启后 FTP 自动开启，需要在系统设置里允许本 APP 自启动 / 后台运行。不同系统叫法不同，点下方按钮直接跳转。"
             textSize = 13f
             setTextColor(Color.parseColor("#546E7A"))
             setLineSpacing(dp(3).toFloat(), 1f)

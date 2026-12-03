@@ -74,6 +74,8 @@ class BrowserActivity : AppCompatActivity() {
             } else {
                 name
             }
+            // 上传完成后自动刷新当前目录，立即看到新文件
+            if (finished) loadDir(currentPath)
         }
     }
 
@@ -101,11 +103,11 @@ class BrowserActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
         findViewById<View>(R.id.btn_select_all).setOnClickListener {
-            val videos = items.filter { it.isVideo && !it.isParent }
-            val allSelected = videos.isNotEmpty() && videos.all { selected.containsKey(it.path) }
+            val files = items.filter { isDownloadable(it) }
+            val allSelected = files.isNotEmpty() && files.all { selected.containsKey(it.path) }
             selected.clear()
-            if (!allSelected) videos.forEach { selected[it.path] = it }
-            tvDownloadStatus.text = if (allSelected) "已取消全选" else "已选中 ${selected.size} 个视频"
+            if (!allSelected) files.forEach { selected[it.path] = it }
+            tvDownloadStatus.text = if (allSelected) "已取消全选" else "已选中 ${selected.size} 个文件"
             adapter.notifyDataSetChanged()
             updateDownloadButton()
         }
@@ -202,7 +204,7 @@ class BrowserActivity : AppCompatActivity() {
                     tvPath.text = path
                     tvCount.text = "${items.count { it.isVideo }} 个视频"
                     adapter.notifyDataSetChanged()
-                    tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点视频名称勾选，点文件夹进入"
+                    tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点文件勾选下载，点文件夹进入"
                     updateDownloadButton()
                 }
             } catch (e: Exception) {
@@ -275,6 +277,10 @@ class BrowserActivity : AppCompatActivity() {
         return if (i <= 0) "/" else t.substring(0, i)
     }
 
+    /** 所有真实文件都可下载（含 TS/普通文件），仅排除目录与「返回上级」项 */
+    private fun isDownloadable(file: FtpRepo.RemoteFile): Boolean =
+        !file.isDir && !file.isParent && file.path != ".."
+
     private fun withUi(block: () -> Unit) = runOnUiThread(block)
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -294,7 +300,7 @@ class BrowserActivity : AppCompatActivity() {
             val name = view.findViewById<TextView>(R.id.tv_name)
             val meta = view.findViewById<TextView>(R.id.tv_meta)
 
-            val selectable = file.isVideo
+            val selectable = isDownloadable(file)
             cb.visibility = if (selectable) View.VISIBLE else View.INVISIBLE
             cb.isChecked = selected.containsKey(file.path)
             icon.text = if (file.isParent) "⬆" else if (file.isDir) "📁" else if (file.isVideo) "🎬" else "📄"
@@ -314,7 +320,7 @@ class BrowserActivity : AppCompatActivity() {
                 when {
                     file.isDir -> loadDir(file.path)
                     selectable -> toggle(file)
-                    else -> toast("这是普通文件，暂不支持下载；只有视频可以勾选下载")
+                    else -> toast("返回上一级请点「← 返回上级」按钮")
                 }
             }
             return view

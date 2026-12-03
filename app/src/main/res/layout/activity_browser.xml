@@ -6,20 +6,36 @@
     android:orientation="vertical"
     android:background="#F4F6FA">
 
-    <!-- 渐变标题栏 -->
+    <!-- 蓝色圆角卡片标题栏：左上角 < 返回图标 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginTop="12dp"
         android:orientation="horizontal"
-        android:background="@drawable/bg_header"
+        android:background="@drawable/bg_header_card"
         android:gravity="center_vertical"
-        android:padding="14dp">
+        android:padding="12dp">
+
+        <Button
+            android:id="@+id/btn_up"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_back"
+            app:backgroundTint="@null"
+            android:text="‹"
+            android:textColor="#FFFFFF"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            android:padding="0dp" />
 
         <TextView
             android:id="@+id/tv_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:layout_marginLeft="12dp"
             android:text="文件浏览"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
@@ -49,7 +65,7 @@
         android:textColor="#0D47A1"
         android:textSize="13sp" />
 
-    <!-- 操作按钮：两行，避免拥挤 -->
+    <!-- 操作按钮：一行三个，均匀分布 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -59,57 +75,37 @@
         android:paddingTop="10dp">
 
         <Button
-            android:id="@+id/btn_up"
+            android:id="@+id/btn_all_videos"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="返回上级"
+            android:text="找视频"
             android:textColor="#1565C0"
             android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btn_all_videos"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_marginLeft="8dp"
-            android:layout_weight="1.2"
-            android:background="@drawable/bg_btn_secondary"
-            app:backgroundTint="@null"
-            android:text="当前目录找视频"
-            android:textColor="#1565C0"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingLeft="12dp"
-        android:paddingRight="12dp"
-        android:paddingTop="8dp">
 
         <Button
             android:id="@+id/btn_select_all"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
+            android:layout_marginLeft="8dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="全选视频"
+            android:text="全选文件"
             android:textColor="#1565C0"
             android:textSize="13sp" />
 
         <Button
             android:id="@+id/btn_upload"
             android:layout_width="0dp"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:layout_marginLeft="8dp"
-            android:layout_weight="1"
+            android:layout_weight="1.2"
             android:background="@drawable/bg_btn_primary"
             app:backgroundTint="@null"
-            android:text="↑ 上传文件到此目录"
+            android:text="↑ 上传"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -140,7 +136,7 @@
             android:id="@+id/tv_download_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="点视频名称勾选，点文件夹进入"
+            android:text="点文件勾选下载，点文件夹进入"
             android:textColor="#546E7A"
             android:textSize="12sp" />
 

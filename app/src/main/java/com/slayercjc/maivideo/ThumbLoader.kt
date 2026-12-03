@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import java.io.File
 import java.io.FileOutputStream
-import java.util.LruCache
+import android.util.LruCache
 
 /**
  * FTP 文件缩略图加载器：零第三方依赖，参考开源 FTP 客户端「先取本地字节再解码」思路。

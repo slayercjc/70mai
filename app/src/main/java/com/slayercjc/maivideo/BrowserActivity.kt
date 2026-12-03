@@ -37,6 +37,10 @@ class BrowserActivity : AppCompatActivity() {
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
 
+    /** 探测到的实际存储入口；为 null 表示服务端上不存在，对应按钮不显示 */
+    private var internalPath: String? = null
+    private var sdcardPath: String? = null
+
     private val progressReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val done = intent.getIntExtra(DownloadService.EXTRA_DONE, 0)
@@ -103,8 +107,14 @@ class BrowserActivity : AppCompatActivity() {
                 loadDir(parentOf(currentPath))
             }
         }
-        findViewById<View>(R.id.btn_internal).setOnClickListener { jumpToStorage(STORAGE_INTERNAL) }
-        findViewById<View>(R.id.btn_sdcard).setOnClickListener { jumpToStorage(STORAGE_SDCARD) }
+        val btnInternal = findViewById<View>(R.id.btn_internal)
+        val btnSdcard = findViewById<View>(R.id.btn_sdcard)
+        // 与 ES 一致：先隐藏，探测到真实存在的存储卷才显示
+        btnInternal.visibility = View.GONE
+        btnSdcard.visibility = View.GONE
+        btnInternal.setOnClickListener { jumpToStorage(internalPath, "内部存储") }
+        btnSdcard.setOnClickListener { jumpToStorage(sdcardPath, "SD 卡") }
+        detectStorages(btnInternal, btnSdcard)
         findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
         findViewById<View>(R.id.btn_select_all).setOnClickListener {
             val files = items.filter { isDownloadable(it) }
@@ -171,44 +181,59 @@ class BrowserActivity : AppCompatActivity() {
         tvDownloadStatus.text = "已开始上传 ${uris.size} 个文件到 $currentPath，可看通知栏进度"
     }
 
-    /** 存储快捷入口：逐个探测候选路径，命中第一个存在的目录 */
-    private fun jumpToStorage(kind: Int) {
-        val (label, candidates) = when (kind) {
-            STORAGE_INTERNAL -> "内部存储" to listOf(
-                "/emulated/0", "/sdcard", "/storage/emulated/0", "/storage/sdcard0"
-            )
-            else -> "SD 卡" to listOf(
-                "/sdcard1", "/storage/sdcard1", "/sdcard0", "/ext_sd", "/storage/ext_sd"
-            )
-        }
-        tvDownloadStatus.text = "正在查找$label…"
+    /**
+     * ES 式存储探测：进入页面时先看 FTP 根目录实际挂载了哪些卷，
+     * 只有真实存在的存储才显示对应快捷按钮；探测结果缓存，点击直接跳转。
+     */
+    private fun detectStorages(btnInternal: View, btnSdcard: View) {
         lifecycleScope.launch(Dispatchers.IO) {
-            var found: String? = null
-            for (p in candidates) {
-                try {
-                    // 目录存在且可列出即视为命中（空目录也算有效）
-                    FtpRepo.list(p)
-                    found = p
-                    break
-                } catch (_: Exception) {
-                    // 该候选路径不存在，试下一个
-                }
+            // 自研服务端根目录 = /storage，列出的就是真实挂载卷；ES 等后端也能列出卷名
+            val rootDirs = try {
+                FtpRepo.list("/").filter { it.isDir && !it.isParent }
+            } catch (_: Exception) {
+                emptyList()
             }
+
+            // 根目录命中优先（最贴近 ES 的「按挂载卷显示」），否则用候选路径兜底
+            // 直接用远端返回的原始 path，避免卷名大小写转换后在 Linux 上失配
+            val sdNames = setOf("sdcard1", "sdcard2", "ext_sd", "extsd", "external_sd")
+            val sd = rootDirs.firstOrNull { it.name.lowercase() in sdNames }?.path
+                ?: SD_CANDIDATES.firstOrNull { FtpRepo.dirExists(it) }
+            val int = rootDirs.firstOrNull { it.name.equals("emulated", true) }
+                ?.let { "${it.path.trimEnd('/')}/0" }
+                ?: INTERNAL_CANDIDATES.firstOrNull { FtpRepo.dirExists(it) }
+
             withUi {
-                if (found != null) {
-                    toast("已切换到$label：$found")
-                    loadDir(found!!)
-                } else {
-                    tvDownloadStatus.text = "未找到$label，可点路径栏手动浏览或检查服务端存储权限"
+                if (int != null) {
+                    internalPath = int
+                    btnInternal.visibility = View.VISIBLE
+                }
+                if (sd != null) {
+                    sdcardPath = sd
+                    btnSdcard.visibility = View.VISIBLE
                 }
             }
         }
     }
 
+    /** 点击已探测到的存储入口：直接跳转，不再重复逐个试探 */
+    private fun jumpToStorage(path: String?, label: String) {
+        if (path == null) {
+            toast("未检测到$label")
+            return
+        }
+        loadDir(path)
+    }
+
     companion object {
         private const val REQ_PICK_UPLOAD = 2001
-        private const val STORAGE_INTERNAL = 1
-        private const val STORAGE_SDCARD = 2
+        // 注意 /sdcard0 是内部存储别名，不能当 SD 卡候选，否则无卡时也会误判
+        private val SD_CANDIDATES = listOf(
+            "/sdcard1", "/storage/sdcard1", "/ext_sd", "/storage/ext_sd", "/sdcard2"
+        )
+        private val INTERNAL_CANDIDATES = listOf(
+            "/emulated/0", "/sdcard", "/storage/emulated/0"
+        )
     }
 
     override fun onStart() {

@@ -300,6 +300,21 @@ object FtpRepo {
         )
     }
 
+    /**
+     * 目录存在性探测（给「内部存储 / SD 卡」快捷入口用）。
+     * 不能用 list() 判断：Commons Net 对不存在的路径返回空数组，而 list() 会自动插入 ".." 项，
+     * 导致任何候选路径都被误判为存在。这里用 CWD 的返回码判断，失败即 550。
+     */
+    @Synchronized
+    fun dirExists(path: String): Boolean {
+        val c = try { requireClient() } catch (_: Exception) { return false }
+        return try {
+            c.changeWorkingDirectory(path)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** 递归收集指定目录下所有视频（默认只限录像目录，不再全盘扫描） */
     @Synchronized
     fun collectVideos(root: String = SCAN_DIR, maxDepth: Int = 12, maxCount: Int = 5000): List<RemoteFile> {

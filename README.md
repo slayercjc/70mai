@@ -21,12 +21,12 @@
 
 ## 下载安装
 
-从 [Releases](https://github.com/slayercjc/70mai/releases) 页面下载最新版本的两个 APK：
+从 [Releases](https://github.com/slayercjc/70mai/releases) 页面下载最新版本（[v1.0.0 直链](https://github.com/slayercjc/70mai/releases/tag/v1.0.0)）：
 
 | APK | 安装到 | 说明 |
 | --- | --- | --- |
-| `70mai-mirror-ftpserver.apk` | 后视镜 / 雷电模拟器 | FTP 服务端，需重装最新版才支持上传 |
-| `70mai-video-grabber.apk` | 手机 | 视频管家客户端 |
+| [70mai-ftp-server-v1.0.apk](https://github.com/slayercjc/70mai/releases/download/v1.0.0/70mai-ftp-server-v1.0.apk) | 后视镜 / 雷电模拟器 | FTP 服务端，需最新版才支持上传 |
+| [70mai-video-manager-v1.0.apk](https://github.com/slayercjc/70mai/releases/download/v1.0.0/70mai-video-manager-v1.0.apk) | 手机 | 视频管家客户端 |
 
 > 也可以从 [Actions](https://github.com/slayercjc/70mai/actions) 最新绿色运行的 Artifacts 下载（需登录 GitHub，artifact 为 zip，解压取 APK）。
 

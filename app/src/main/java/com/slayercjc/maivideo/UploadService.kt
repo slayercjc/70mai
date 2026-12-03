@@ -167,7 +167,6 @@ class UploadService : Service() {
 
         var succeeded = 0
         var failed = 0
-        var skipped = 0
         try {
             for ((index, uri) in uris.withIndex()) {
                 if (cancelled) break
@@ -180,32 +179,25 @@ class UploadService : Service() {
                     input = contentResolver.openInputStream(uri)
                         ?: throw java.io.IOException("无法读取手机文件：$name")
                     val remotePath = join(remoteDir, name)
-                    // 远端已存在且大小一致则跳过，避免重复上传
-                    val remoteSize = FtpRepo.remoteSize(remotePath)
-                    if (remoteSize == size && size > 0) {
-                        skipped++
-                        publish(index + 1, uris.size, "$name（已存在，跳过）", 100, false, null)
-                    } else {
-                        var lastPercent = -1
-                        FtpRepo.upload(
-                            remotePath = remotePath,
-                            input = input,
-                            offset = 0L,
-                            onProgress = { transferred ->
-                                val percent = if (size > 0) {
-                                    ((transferred * 100) / size).toInt().coerceIn(0, 99)
-                                } else -1
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    val p = if (percent < 0) 0 else percent
-                                    updateNotification(index + 1, uris.size, name, p)
-                                    publish(index, uris.size, name, p, false, null)
-                                }
-                            },
-                            shouldCancel = { cancelled }
-                        )
-                        succeeded++
-                    }
+                    var lastPercent = -1
+                    FtpRepo.upload(
+                        remotePath = remotePath,
+                        input = input,
+                        offset = 0L,
+                        onProgress = { transferred ->
+                            val percent = if (size > 0) {
+                                ((transferred * 100) / size).toInt().coerceIn(0, 99)
+                            } else -1
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                val p = if (percent < 0) 0 else percent
+                                updateNotification(index + 1, uris.size, name, p)
+                                publish(index, uris.size, name, p, false, null)
+                            }
+                        },
+                        shouldCancel = { cancelled }
+                    )
+                    succeeded++
                 } catch (e: CancellationException) {
                     break
                 } catch (e: InterruptedException) {
@@ -223,7 +215,6 @@ class UploadService : Service() {
 
         val msg = buildString {
             append("上传完成：成功 $succeeded 个")
-            if (skipped > 0) append("，跳过 $skipped 个")
             if (failed > 0) append("，失败 $failed 个")
             if (cancelled) append("（已取消）")
             append("。目标目录：$remoteDir")

@@ -410,14 +410,6 @@ object FtpRepo {
         }
     }
 
-    /** 远端文件是否存在（用于上传断点续传查询大小） */
-    @Synchronized
-    fun remoteSize(remotePath: String): Long = try {
-        requireClient().size(remotePath)
-    } catch (_: Exception) {
-        -1L
-    }
-
     private fun join(dir: String, name: String): String =
         if (dir == "/") "/$name" else "$dir/$name"
 

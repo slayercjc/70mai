@@ -65,6 +65,39 @@
         android:textColor="#0D47A1"
         android:textSize="13sp" />
 
+    <!-- 存储位置快捷切换：一键进入内部存储 / SD 卡 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:layout_marginTop="8dp">
+
+        <Button
+            android:id="@+id/btn_internal"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="内部存储"
+            android:textColor="#1565C0"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_sdcard"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginLeft="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="SD 卡"
+            android:textColor="#1565C0"
+            android:textSize="12sp" />
+    </LinearLayout>
+
     <!-- 操作按钮：一行三个，均匀分布 -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -81,7 +114,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="搜子目录视频"
+            android:text="搜视频"
             android:textColor="#1565C0"
             android:textSize="13sp" />
 
@@ -93,7 +126,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="全选文件"
+            android:text="全选"
             android:textColor="#1565C0"
             android:textSize="13sp" />
 

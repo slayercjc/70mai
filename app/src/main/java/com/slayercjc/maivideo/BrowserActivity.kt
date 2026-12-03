@@ -103,6 +103,8 @@ class BrowserActivity : AppCompatActivity() {
                 loadDir(parentOf(currentPath))
             }
         }
+        findViewById<View>(R.id.btn_internal).setOnClickListener { jumpToStorage(STORAGE_INTERNAL) }
+        findViewById<View>(R.id.btn_sdcard).setOnClickListener { jumpToStorage(STORAGE_SDCARD) }
         findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
         findViewById<View>(R.id.btn_select_all).setOnClickListener {
             val files = items.filter { isDownloadable(it) }
@@ -169,8 +171,44 @@ class BrowserActivity : AppCompatActivity() {
         tvDownloadStatus.text = "已开始上传 ${uris.size} 个文件到 $currentPath，可看通知栏进度"
     }
 
+    /** 存储快捷入口：逐个探测候选路径，命中第一个存在的目录 */
+    private fun jumpToStorage(kind: Int) {
+        val (label, candidates) = when (kind) {
+            STORAGE_INTERNAL -> "内部存储" to listOf(
+                "/emulated/0", "/sdcard", "/storage/emulated/0", "/storage/sdcard0"
+            )
+            else -> "SD 卡" to listOf(
+                "/sdcard1", "/storage/sdcard1", "/sdcard0", "/ext_sd", "/storage/ext_sd"
+            )
+        }
+        tvDownloadStatus.text = "正在查找$label…"
+        lifecycleScope.launch(Dispatchers.IO) {
+            var found: String? = null
+            for (p in candidates) {
+                try {
+                    // 目录存在且可列出即视为命中（空目录也算有效）
+                    FtpRepo.list(p)
+                    found = p
+                    break
+                } catch (_: Exception) {
+                    // 该候选路径不存在，试下一个
+                }
+            }
+            withUi {
+                if (found != null) {
+                    toast("已切换到$label：$found")
+                    loadDir(found!!)
+                } else {
+                    tvDownloadStatus.text = "未找到$label，可点路径栏手动浏览或检查服务端存储权限"
+                }
+            }
+        }
+    }
+
     companion object {
         private const val REQ_PICK_UPLOAD = 2001
+        private const val STORAGE_INTERNAL = 1
+        private const val STORAGE_SDCARD = 2
     }
 
     override fun onStart() {
@@ -306,12 +344,13 @@ class BrowserActivity : AppCompatActivity() {
             val selectable = isDownloadable(file)
             cb.visibility = if (selectable) View.VISIBLE else View.INVISIBLE
             cb.isChecked = selected.containsKey(file.path)
+            // 视频默认用 🎬 兜底；首帧加载成功会被真实缩略图覆盖
             icon.text = if (file.isParent) "⬆" else if (file.isDir) "📁" else if (file.isVideo) "🎬" else "📄"
+            icon.visibility = View.VISIBLE
 
             // 缩略图：先重置，避免 ListView 复用导致串位；再按当前文件异步加载
             thumb.setImageBitmap(null)
             thumb.visibility = View.GONE
-            icon.visibility = View.VISIBLE
             thumb.tag = file.path
             if (!file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
                 val cfgNow = cfg

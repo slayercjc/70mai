@@ -443,7 +443,7 @@ object FtpRepo {
             }
             return out.toByteArray()
         } finally {
-            try { c.logout() } catch (_: Exception) {}
+            // 只读取了文件前一段就关闭，传输未完成，不能发 QUIT/logout（可能卡在等 226）
             try { c.disconnect() } catch (_: Exception) {}
         }
     }

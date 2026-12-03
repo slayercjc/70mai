@@ -410,6 +410,44 @@ object FtpRepo {
         }
     }
 
+    /**
+     * 抓取缩略图字节：走独立连接，绝不占用列表/下载共用的单例连接（ES 只允许单连接）。
+     * 只读取前 limit 字节就主动断开，避免把几百 MB 的录像整个拉下来。
+     */
+    fun fetchThumbnail(cfg: Config, remotePath: String, limit: Int = 512 * 1024): ByteArray {
+        val c = FTPClient()
+        c.connectTimeout = 8000
+        c.defaultTimeout = 12000
+        c.controlEncoding = "UTF-8"
+        c.autodetectUTF8 = false
+        c.setRemoteVerificationEnabled(false)
+        try {
+            c.connect(cfg.host, cfg.port)
+            val ok = try { c.login(cfg.user, cfg.password) } catch (_: Exception) { false }
+            if (!ok) throw IOException("缩略图登录失败")
+            c.setFileType(FTP.BINARY_FILE_TYPE)
+            c.enterLocalPassiveMode()
+            val input = c.retrieveFileStream(remotePath)
+                ?: throw IOException("无法读取缩略图：$remotePath")
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            try {
+                while (out.size() < limit) {
+                    val want = minOf(buf.size, limit - out.size())
+                    val n = input.read(buf, 0, want)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                }
+            } finally {
+                try { input.close() } catch (_: Exception) {}
+            }
+            return out.toByteArray()
+        } finally {
+            try { c.logout() } catch (_: Exception) {}
+            try { c.disconnect() } catch (_: Exception) {}
+        }
+    }
+
     private fun join(dir: String, name: String): String =
         if (dir == "/") "/$name" else "$dir/$name"
 

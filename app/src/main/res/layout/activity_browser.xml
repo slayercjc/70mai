@@ -81,7 +81,7 @@
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="找视频"
+            android:text="搜子目录视频"
             android:textColor="#1565C0"
             android:textSize="13sp" />
 

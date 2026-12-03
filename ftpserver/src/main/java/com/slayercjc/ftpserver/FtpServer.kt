@@ -1,6 +1,5 @@
 package com.slayercjc.ftpserver
 
-import android.os.Environment
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
@@ -33,11 +32,11 @@ import java.util.concurrent.Executors
  * 支持的命令（覆盖手机端 FtpRepo.kt 的全部调用）：
  *  USER PASS SYST FEAT OPTS TYPE PWD CWD CDUP PASV EPSV LIST NLST RETR REST STOR SIZE MDTM NOOP QUIT
  *
- * 安全：只能访问 rootDir（外部存储根目录）之内的文件，阻止 ../ 越界。
+ * 安全：FTP 根映射到 /storage，可访问内部存储与 SD 卡，阻止 ../ 越界。
  */
 class FtpServer(
     private val port: Int = 3721,
-    private val rootDir: File = Environment.getExternalStorageDirectory()
+    private val rootDir: File = File("/storage")
 ) {
     @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
@@ -450,30 +449,28 @@ class FtpServer(
         }
 
         // ---------- 路径解析与安全 ----------
-        /** 兼容 ES 暴露的绝对路径：把 /storage/sdcard1/... 等前缀映射到外部存储根 */
-        private val PATH_PREFIXES = arrayOf(
-            "/storage/sdcard1/", "/storage/sdcard0/", "/storage/emulated/0/",
-            "/sdcard/", "/mnt/sdcard/"
-        )
-
-        /** FTP 虚拟路径 -> 真实 File，禁止越出 rootDir */
+        /**
+         * FTP 根 = /storage。因此：
+         *   虚拟 /                  -> /storage        （列出 sdcard1、emulated 等存储卷）
+         *   虚拟 /sdcard1/DCIM/...  -> /storage/sdcard1/DCIM/...   （SD 卡录像）
+         *   虚拟 /emulated/0/...    -> /storage/emulated/0/...     （内部存储）
+         * 兼容客户端直接传 /storage/xxx 绝对路径：去掉 /storage 前缀即可。
+         */
         private fun resolve(path: String): File? {
             return try {
                 var virtual = if (path.startsWith("/")) normalize(path) else normalize("$cwd/$path")
-                for (prefix in PATH_PREFIXES) {
-                    val p = prefix.trimEnd('/')
-                    if (virtual == p) {
-                        virtual = "/"
-                        break
-                    }
-                    if (virtual.startsWith(prefix)) {
-                        virtual = normalize("/" + virtual.substring(prefix.length))
-                        break
-                    }
+                // 兼容绝对路径 /storage/sdcard1/... 和 /sdcard/... 写法
+                when {
+                    virtual == "/storage" -> virtual = "/"
+                    virtual.startsWith("/storage/") -> virtual = normalize("/" + virtual.substring("/storage/".length))
+                    virtual == "/sdcard" -> virtual = "/emulated/0"
+                    virtual.startsWith("/sdcard/") -> virtual = normalize("/emulated/0/" + virtual.substring("/sdcard/".length))
                 }
                 val file = File(rootDir, virtual.trimStart('/'))
-                val real = file.canonicalPath
-                val root = rootDir.canonicalPath
+                // 用 absolutePath 校验：SD 卡挂载点 canonicalPath 可能是 /mnt/...，
+                // 用 canonical 会把合法路径误判越界。normalize 已消除 ../ 越界。
+                val real = file.absolutePath
+                val root = rootDir.absolutePath
                 if (real == root || real.startsWith(root + File.separator)) file else null
             } catch (_: Exception) {
                 null
@@ -483,7 +480,7 @@ class FtpServer(
         /** 真实 File -> FTP 虚拟路径 */
         private fun toVirtual(file: File): String? {
             return try {
-                val rel = file.canonicalPath.removePrefix(rootDir.canonicalPath).replace(File.separatorChar, '/')
+                val rel = file.absolutePath.removePrefix(rootDir.absolutePath).replace(File.separatorChar, '/')
                 if (rel.isBlank()) "/" else if (rel.startsWith("/")) rel else "/$rel"
             } catch (_: Exception) {
                 null

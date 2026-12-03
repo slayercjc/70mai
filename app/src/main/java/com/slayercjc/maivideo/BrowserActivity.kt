@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -20,6 +21,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class BrowserActivity : AppCompatActivity() {
 
@@ -228,8 +230,8 @@ class BrowserActivity : AppCompatActivity() {
                     tvCount.text = "共 ${list.size} 个视频"
                     adapter.notifyDataSetChanged()
                     tvDownloadStatus.text =
-                        if (list.isEmpty()) "该目录及其子目录没找到视频文件"
-                        else "找到 ${list.size} 个视频，勾选后下载"
+                        if (list.isEmpty()) "当前文件夹及其子文件夹没找到视频（TS/MP4 等）"
+                        else "已列出当前文件夹及其子文件夹的 ${list.size} 个视频，勾选后可下载"
                     updateDownloadButton()
                 }
             } catch (e: Exception) {
@@ -297,6 +299,7 @@ class BrowserActivity : AppCompatActivity() {
             val file = items[position]
             val cb = view.findViewById<CheckBox>(R.id.cb_select)
             val icon = view.findViewById<TextView>(R.id.tv_icon)
+            val thumb = view.findViewById<ImageView>(R.id.iv_thumb)
             val name = view.findViewById<TextView>(R.id.tv_name)
             val meta = view.findViewById<TextView>(R.id.tv_meta)
 
@@ -304,6 +307,26 @@ class BrowserActivity : AppCompatActivity() {
             cb.visibility = if (selectable) View.VISIBLE else View.INVISIBLE
             cb.isChecked = selected.containsKey(file.path)
             icon.text = if (file.isParent) "⬆" else if (file.isDir) "📁" else if (file.isVideo) "🎬" else "📄"
+
+            // 缩略图：先重置，避免 ListView 复用导致串位；再按当前文件异步加载
+            thumb.setImageBitmap(null)
+            thumb.visibility = View.GONE
+            icon.visibility = View.VISIBLE
+            thumb.tag = file.path
+            if (!file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
+                val cfgNow = cfg
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val bmp = ThumbLoader.load(cfgNow, file, cacheDir)
+                    withContext(Dispatchers.Main) {
+                        // 视图可能已被复用给别的文件：tag 一致才设置，防串位
+                        if (bmp != null && thumb.tag == file.path) {
+                            thumb.setImageBitmap(bmp)
+                            thumb.visibility = View.VISIBLE
+                            icon.visibility = View.GONE
+                        }
+                    }
+                }
+            }
 
             name.text = file.name
             meta.text = when {

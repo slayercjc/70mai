@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -57,6 +58,19 @@ class DownloadService : Service() {
 
         private const val CHANNEL_ID = "download_channel"
         private const val NOTIFY_ID = 1001
+
+        private val VIDEO_EXT = setOf("mp4", "mov", "avi", "mkv", "ts", "3gp", "webm", "m4v")
+        private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic")
+
+        /** 按扩展名分类：VIDEO/IMAGE 进相册，OTHER 进 Download 规范目录 */
+        private fun kindOf(name: String): String {
+            val ext = name.substringAfterLast('.').lowercase(Locale.getDefault())
+            return when (ext) {
+                in VIDEO_EXT -> "video"
+                in IMAGE_EXT -> "image"
+                else -> "other"
+            }
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -217,7 +231,7 @@ class DownloadService : Service() {
                         },
                         shouldCancel = { cancelled }
                     )
-                    markPendingComplete(outAndUri.uri)
+                    markPendingComplete(outAndUri)
                     succeeded++
                 } catch (e: CancellationException) {
                     discardPartial(outAndUri)
@@ -241,18 +255,32 @@ class DownloadService : Service() {
             append("完成：成功 $succeeded 个")
             if (failed > 0) append("，失败 $failed 个")
             if (cancelled) append("（已取消）")
-            append("。文件保存在 下载/$subdir/$dateDir")
+            append("。图片/视频已存入相册，其他文件在 下载/70迈视频管家")
         }
         updateNotification(files.size, files.size, msg, 100)
         publishProgress(files.size, files.size, msg, 100, true, null)
     }
 
-    private data class OutputTarget(val stream: OutputStream, val uri: Uri?, val offset: Long)
+    private data class OutputTarget(
+        val stream: OutputStream, val uri: Uri?, val offset: Long,
+        val localPath: String?, val kind: String
+    )
 
-    /** Android 10+ 用 MediaStore 写入「下载」目录，无需存储权限；低版本直写公共目录 */
+    /** 按类型分流：图片/视频进相册(DCIM/Pictures)，其他进 Download/70迈视频管家 */
     private fun openOutput(name: String, subdir: String, dateDir: String): OutputTarget {
+        val kind = kindOf(name)
+        // 相册用 DCIM 与 Pictures；普通文件用 Download 下好找的目录
+        val (baseDir, relativePath, mime) = when (kind) {
+            "video" -> Triple(Environment.DIRECTORY_DCIM, "${Environment.DIRECTORY_DCIM}/Camera", "video/mp4")
+            "image" -> Triple(Environment.DIRECTORY_PICTURES, Environment.DIRECTORY_PICTURES, "image/jpeg")
+            else -> Triple(Environment.DIRECTORY_DOWNLOADS, "${Environment.DIRECTORY_DOWNLOADS}/70迈视频管家/$dateDir", "*/*")
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val collection = when (kind) {
+                "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            }
             val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE)
             val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=?"
             var existing: Uri? = null
@@ -267,36 +295,42 @@ class DownloadService : Service() {
             val uri = existing ?: run {
                 val values = android.content.ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$subdir/$dateDir")
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 contentResolver.insert(collection, values)
-                    ?: throw IOException("无法在下载目录创建文件")
+                    ?: throw IOException("无法创建文件（相册或下载目录）")
             }
             val mode = if (existing != null && existingSize > 0) "wa" else "w"
             val stream = contentResolver.openOutputStream(uri, mode)
                 ?: throw IOException("无法打开文件输出流")
-            OutputTarget(stream, uri, if (mode == "wa") existingSize else 0L)
+            OutputTarget(stream, uri, if (mode == "wa") existingSize else 0L, null, kind)
         } else {
             @Suppress("DEPRECATION")
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "$subdir/$dateDir"
-            )
+            val dir = File(Environment.getExternalStoragePublicDirectory(baseDir),
+                if (kind == "other") "70迈视频管家/$dateDir" else "")
             if (!dir.exists()) dir.mkdirs()
             val f = File(dir, name)
             val offset = if (f.exists()) f.length() else 0L
-            OutputTarget(FileOutputStream(f, offset > 0), null, offset)
+            OutputTarget(FileOutputStream(f, offset > 0), null, offset, f.absolutePath, kind)
         }
     }
 
-    private fun markPendingComplete(uri: Uri?) {
-        if (uri == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val values = android.content.ContentValues().apply {
-            put(MediaStore.MediaColumns.IS_PENDING, 0)
+    private fun markPendingComplete(target: OutputTarget) {
+        val uri = target.uri
+        if (uri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            try { contentResolver.update(uri, values, null, null) } catch (_: Exception) {}
         }
-        try { contentResolver.update(uri, values, null, null) } catch (_: Exception) {}
+        // 低版本直写文件：主动通知媒体库，图片/视频才能出现在相册
+        if (target.localPath != null && target.kind != "other") {
+            try {
+                MediaScannerConnection.scanFile(this, arrayOf(target.localPath), arrayOf("*/*"), null)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun discardPartial(target: OutputTarget) {

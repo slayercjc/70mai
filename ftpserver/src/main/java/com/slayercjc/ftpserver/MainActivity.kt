@@ -10,10 +10,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
-import android.provider.Settings
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
@@ -166,44 +164,6 @@ class MainActivity : Activity() {
         portCard.addView(btnToggle)
         content.addView(portCard)
 
-        // 卡片 3：开机自启动权限入口
-        val autoCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = cardBg()
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
-        }
-        autoCard.addView(TextView(this).apply {
-            text = "③ 开机自启动（重要）"
-            textSize = 15f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0D47A1"))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        })
-        autoCard.addView(TextView(this).apply {
-            text = "想让后视镜重启后 FTP 自动开启，需要在系统设置里允许本 APP 自启动 / 后台运行。不同系统叫法不同，点下方按钮直接跳转。"
-            textSize = 13f
-            setTextColor(Color.parseColor("#546E7A"))
-            setLineSpacing(dp(3).toFloat(), 1f)
-        })
-        val btnAutoStart = Button(this).apply {
-            text = "去开启自启动权限"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            background = primaryBtnBg()
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
-            ).apply { topMargin = dp(12) }
-            setOnClickListener { openAutoStartSettings() }
-        }
-        autoCard.addView(btnAutoStart)
-        content.addView(autoCard)
-
         scroll.addView(content)
         root.addView(scroll)
         setContentView(root)
@@ -259,48 +219,6 @@ class MainActivity : Activity() {
         tvStatus.text = sp
         btnToggle.text = if (running) "停止 FTP 服务" else "启动 FTP 服务"
         etPort.isEnabled = !running && state != "starting"
-    }
-
-    /**
-     * 跳转自启动权限设置。不同 ROM 入口不同，按优先级尝试：
-     * 小米 → 华为 → OPPO → vivo → 通用应用详情；任一成功即停。
-     */
-    private fun openAutoStartSettings() {
-        val pkg = packageName
-        val candidates = mutableListOf<Intent>()
-
-        // 小米 / 红米
-        candidates += Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-            setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
-            putExtra("extra_pkgname", pkg)
-        }
-        // 华为 / 荣耀
-        candidates += Intent().apply {
-            setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")
-        }
-        // OPPO
-        candidates += Intent().apply {
-            setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")
-        }
-        // vivo
-        candidates += Intent().apply {
-            setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")
-        }
-        // 通用：应用详情页（所有系统都有，用户可在此找"自启动/后台运行"）
-        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:$pkg")
-        }
-
-        for (intent in candidates) {
-            try {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                return
-            } catch (_: Exception) {
-                // 该 ROM 无此页面，试下一个
-            }
-        }
-        Toast.makeText(this, "无法打开自启动设置，请到 系统设置→应用→本 APP→自启动 手动开启", Toast.LENGTH_LONG).show()
     }
 
     private fun toggleService() {

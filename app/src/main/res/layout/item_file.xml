@@ -10,10 +10,10 @@
     android:gravity="center_vertical"
     android:background="@drawable/bg_card">
 
-    <!-- 图标容器 -->
+    <!-- 图标/缩略图容器 -->
     <FrameLayout
-        android:layout_width="38dp"
-        android:layout_height="38dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:background="@drawable/bg_chips">
 
         <TextView
@@ -21,8 +21,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:text="📁"
-            android:textSize="19sp"
+            android:textSize="20sp"
             android:gravity="center" />
+
+        <ImageView
+            android:id="@+id/iv_thumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout

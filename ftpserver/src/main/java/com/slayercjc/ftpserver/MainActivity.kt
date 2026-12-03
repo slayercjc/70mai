@@ -9,10 +9,15 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
-import android.view.Gravity
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -22,7 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * 简易控制界面：显示本机 IP 与服务状态，可手动启动/停止。
+ * 服务端控制界面：渐变头部 + 卡片分区，显示本机 IP 与服务状态，可手动启动/停止。
  * 纯代码构建 UI，不依赖 AndroidX，兼容 Android 4.1。
  */
 class MainActivity : Activity() {
@@ -49,78 +54,159 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         requestStoragePermissionIfNeeded()
 
-        val pad = dp(20)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F5F5F5"))
-            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(Color.parseColor("#F4F6FA"))
         }
 
-        val title = TextView(this).apply {
-            text = "70迈后视镜 FTP 服务"
-            textSize = 22f
+        // 渐变头部
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#0D47A1"),
+                    Color.parseColor("#1565C0"),
+                    Color.parseColor("#42A5F5")
+                )
+            )
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+        }
+        header.addView(TextView(this).apply {
+            text = "70迈 FTP 服务"
+            textSize = 21f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#222222"))
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(24) }
-        }
-        root.addView(title)
+            setTextColor(Color.WHITE)
+        })
+        header.addView(TextView(this).apply {
+            text = "让手机访问后视镜里的文件"
+            textSize = 13f
+            setTextColor(Color.parseColor("#D6E6FA"))
+            setPadding(0, dp(4), 0, 0)
+        })
+        root.addView(header)
 
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#F4F6FA")) }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(20))
+        }
+
+        // 卡片 1：连接信息（状态彩色）
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        statusCard.addView(TextView(this).apply {
+            text = "① 连接信息"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0D47A1"))
+        })
         tvStatus = TextView(this).apply {
-            textSize = 16f
-            setTextColor(Color.parseColor("#333333"))
+            textSize = 14f
+            setTextColor(Color.parseColor("#37474F"))
+            lineSpacingExtra = dp(3).toFloat()
+            setPadding(0, dp(12), 0, 0)
+        }
+        statusCard.addView(tvStatus)
+        content.addView(statusCard)
+
+        // 卡片 2：端口与开关
+        val portCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(20) }
+            ).apply { topMargin = dp(14) }
         }
-        root.addView(tvStatus)
-
-        // 端口设置：默认 3721；若 ES 的 FTP 也开着，可改成 3722 等值避免冲突
-        val portLabel = TextView(this).apply {
-            text = "FTP 端口（默认 3721；如与 ES 冲突可改）"
-            textSize = 14f
-            setTextColor(Color.parseColor("#555555"))
+        portCard.addView(TextView(this).apply {
+            text = "② FTP 端口与开关"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        })
+        portCard.addView(TextView(this).apply {
+            text = "默认 3721；如与其他端口冲突可自行修改（范围 1024~65535）"
+            textSize = 12f
+            setTextColor(Color.parseColor("#78909C"))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(6) }
-        }
-        root.addView(portLabel)
-
+        })
         activePort = FtpService.savedPort(this)
         etPort = EditText(this).apply {
             setText(activePort.toString())
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12) }
-        }
-        root.addView(etPort)
-
-        btnToggle = Button(this).apply {
-            text = "启动 FTP 服务"
-            textSize = 16f
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(16) }
-            setOnClickListener { toggleService() }
-        }
-        root.addView(btnToggle)
-
-        val help = TextView(this).apply {
-            text = buildHelpText()
-            textSize = 14f
-            setTextColor(Color.parseColor("#555555"))
+            setTextColor(Color.parseColor("#263238"))
+            background = inputBg()
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        root.addView(help)
+        portCard.addView(etPort)
+        btnToggle = Button(this).apply {
+            text = "启动 FTP 服务"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = primaryBtnBg()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            ).apply { topMargin = dp(12) }
+            setOnClickListener { toggleService() }
+        }
+        portCard.addView(btnToggle)
+        content.addView(portCard)
 
-        val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        // 卡片 3：开机自启动权限入口
+        val autoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        autoCard.addView(TextView(this).apply {
+            text = "③ 开机自启动（重要）"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#0D47A1"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        })
+        autoCard.addView(TextView(this).apply {
+            text = "想让后视镜重启后 FTP 自动开启，需要在系统设置里允许本 APP 自启动 / 后台运行。不同系统叫法不同，点下方按钮直接跳转。",
+            textSize = 13f
+            setTextColor(Color.parseColor("#546E7A"))
+            lineSpacingExtra = dp(3).toFloat()
+        })
+        val btnAutoStart = Button(this).apply {
+            text = "去开启自启动权限"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background = primaryBtnBg()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            ).apply { topMargin = dp(12) }
+            setOnClickListener { openAutoStartSettings() }
+        }
+        autoCard.addView(btnAutoStart)
+        content.addView(autoCard)
+
+        scroll.addView(content)
+        root.addView(scroll)
+        setContentView(root)
         refreshStatus()
     }
 
@@ -154,17 +240,67 @@ class MainActivity : Activity() {
             "error" -> "服务状态：启动失败 ✗"
             else -> "服务状态：未运行"
         }
-        val msgLine = if (msg.isNotBlank() && (state == "error" || state == "starting")) "\n$msg\n" else ""
-        tvStatus.text =
-            "本机 IP：$ip\n" +
+        val statusColor = when (state) {
+            "running" -> "#2E7D32"
+            "error" -> "#C62828"
+            "starting" -> "#EF6C00"
+            else -> "#757575"
+        }
+        val msgLine = if (msg.isNotBlank() && (state == "error" || state == "starting")) "\n$msg" else ""
+        val body = "本机 IP：$ip\n" +
             "端口：$activePort\n" +
-            statusLine + msgLine + "\n" +
-            "手机端 APP 连接地址：\nftp://$ip:$activePort"
-        tvStatus.setTextColor(
-            if (state == "error") Color.parseColor("#C62828") else Color.parseColor("#333333")
-        )
+            statusLine + msgLine
+        val sp = SpannableString(body)
+        val s = body.indexOf(statusLine)
+        if (s >= 0) {
+            sp.setSpan(ForegroundColorSpan(Color.parseColor(statusColor)), s, s + statusLine.length, 0)
+            sp.setSpan(StyleSpan(Typeface.BOLD), s, s + statusLine.length, 0)
+        }
+        tvStatus.text = sp
         btnToggle.text = if (running) "停止 FTP 服务" else "启动 FTP 服务"
         etPort.isEnabled = !running && state != "starting"
+    }
+
+    /**
+     * 跳转自启动权限设置。不同 ROM 入口不同，按优先级尝试：
+     * 小米 → 华为 → OPPO → vivo → 通用应用详情；任一成功即停。
+     */
+    private fun openAutoStartSettings() {
+        val pkg = packageName
+        val candidates = mutableListOf<Intent>()
+
+        // 小米 / 红米
+        candidates += Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.AppPermissionsEditorActivity")
+            putExtra("extra_pkgname", pkg)
+        }
+        // 华为 / 荣耀
+        candidates += Intent().apply {
+            setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity")
+        }
+        // OPPO
+        candidates += Intent().apply {
+            setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")
+        }
+        // vivo
+        candidates += Intent().apply {
+            setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")
+        }
+        // 通用：应用详情页（所有系统都有，用户可在此找"自启动/后台运行"）
+        candidates += Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$pkg")
+        }
+
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+                // 该 ROM 无此页面，试下一个
+            }
+        }
+        Toast.makeText(this, "无法打开自启动设置，请到 系统设置→应用→本 APP→自启动 手动开启", Toast.LENGTH_LONG).show()
     }
 
     private fun toggleService() {
@@ -221,20 +357,6 @@ class MainActivity : Activity() {
         return "未知（请连上 WiFi 后查看）"
     }
 
-    private fun buildHelpText(): String {
-        return "两种方案二选一：\n" +
-            "A. 用本 APP（推荐，免 ES 操作）：\n" +
-            "   装好后开机自动开 FTP，手机填上方 IP + 端口即可下载。\n" +
-            "B. 继续用 ES：\n" +
-            "   关掉本服务，在 ES 里开「PC 网络/远程管理」的 FTP，\n" +
-            "   手机填 ES 显示的 IP + 端口（老版多为 3721）。\n\n" +
-            "注意：本服务与 ES 的 FTP 不能占用同一端口。\n" +
-            "若开了 ES 又开本服务导致启动失败，把端口改成 3722，\n" +
-            "手机端也填 3722 即可。两者不冲突。\n\n" +
-            "若服务未自启：点上方按钮手动启动，并在系统设置中\n" +
-            "允许本 APP 自启动 / 后台运行。"
-    }
-
     private fun requestStoragePermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 23) {
             val need = arrayOf(
@@ -248,6 +370,25 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    // ---------- 纯代码圆角背景（兼容 Android 4.x，不用 AndroidX） ----------
+    private fun cardBg(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.WHITE)
+        cornerRadius = dp(14).toFloat()
+        setStroke(dp(1), Color.parseColor("#E3E8EF"))
+    }
+
+    private fun inputBg(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.parseColor("#F7F9FC"))
+        cornerRadius = dp(10).toFloat()
+        setStroke(dp(1), Color.parseColor("#CFD8E3"))
+    }
+
+    private fun primaryBtnBg(): GradientDrawable =
+        GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#1565C0"), Color.parseColor("#1976D2"))
+        ).apply { cornerRadius = dp(10).toFloat() }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

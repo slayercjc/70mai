@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 21+ 图标：FTP 简笔画——蓝色圆角背板 + 白色服务器 + 绿色双向传输箭头。
+  vector 在 API 21+ 原生支持， launcher 图标显示清晰。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- 蓝色圆角背板 -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M8,2 L40,2 C44.42,2 48,5.58 48,10 L48,38 C48,42.42 44.42,46 40,46 L8,46 C3.58,46 0,42.42 0,38 L0,10 C0,5.58 3.58,2 8,2 Z" />
+
+    <!-- 服务器上层（白色圆角条 + 左侧状态点孔） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,10 L38,10 C39.66,10 41,11.34 41,13 L41,20 C41,21.66 39.66,23 38,23 L10,23 C8.34,23 7,21.66 7,20 L7,13 C7,11.34 8.34,10 10,10 Z" />
+    <path
+        android:fillColor="#90CAF9"
+        android:pathData="M12,14.5 A2,2 0 1,0 12.01,14.5 Z" />
+
+    <!-- 服务器下层 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10,25 L38,25 C39.66,25 41,26.34 41,28 L41,35 C41,36.66 39.66,38 38,38 L10,38 C8.34,38 7,36.66 7,35 L7,28 C7,26.34 8.34,25 10,25 Z" />
+    <path
+        android:fillColor="#81C784"
+        android:pathData="M12,29.5 A2,2 0 1,0 12.01,29.5 Z" />
+
+    <!-- 绿色双向传输箭头（右侧，向上 + 向下） -->
+    <path
+        android:fillColor="#66BB6A"
+        android:pathData="M30,32 L30,17 L27.5,19.5 L26,18 L31,13 L36,18 L34.5,19.5 L32,17 L32,32 Z" />
+    <path
+        android:fillColor="#66BB6A"
+        android:pathData="M38,16 L38,31 L40.5,28.5 L42,30 L37,35 L32,30 L33.5,28.5 L36,31 L36,16 Z" />
+</vector>

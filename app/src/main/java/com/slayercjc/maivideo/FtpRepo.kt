@@ -6,6 +6,7 @@ import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPFile
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -368,6 +369,53 @@ object FtpRepo {
         if (!c.completePendingCommand()) {
             throw IOException("传输未完成（服务器未确认），文件可能不完整")
         }
+    }
+
+    /**
+     * 流式上传单个文件到远程路径，支持断点续传（offset>0 时用 REST 追加）。
+     * 注意：STOR 前必须确保已切到二进制类型与被动模式。
+     */
+    @Synchronized
+    fun upload(
+        remotePath: String,
+        input: InputStream,
+        offset: Long,
+        onProgress: (bytes: Long) -> Unit,
+        shouldCancel: () -> Boolean
+    ) {
+        val c = requireClient()
+        c.setFileType(FTP.BINARY_FILE_TYPE)
+        c.enterLocalPassiveMode()
+        // 断点续传：跳过已上传字节；服务端按 REST 以追加模式打开
+        if (offset > 0) c.setRestartOffset(offset)
+
+        val out = c.storeFileStream(remotePath)
+            ?: throw IOException("无法写入远程文件：$remotePath（可能是目录不可写或连接不稳定）")
+        var transferred = 0L
+        val buf = ByteArray(64 * 1024)
+        try {
+            while (true) {
+                if (shouldCancel()) throw InterruptedException("已取消")
+                val n = input.read(buf)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+                transferred += n
+                onProgress(transferred)
+            }
+        } finally {
+            try { out.close() } catch (_: Exception) {}
+        }
+        if (!c.completePendingCommand()) {
+            throw IOException("上传未完成（服务器未确认），文件可能不完整")
+        }
+    }
+
+    /** 远端文件是否存在（用于上传断点续传查询大小） */
+    @Synchronized
+    fun remoteSize(remotePath: String): Long = try {
+        requireClient().size(remotePath)
+    } catch (_: Exception) {
+        -1L
     }
 
     private fun join(dir: String, name: String): String =

@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F7FA">
+    android:background="#F4F6FA">
 
+    <!-- 渐变标题栏 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:background="#1565C0"
-        android:padding="12dp">
+        android:background="@drawable/bg_header"
+        android:gravity="center_vertical"
+        android:padding="14dp">
 
         <TextView
             android:id="@+id/tv_title"
@@ -19,92 +22,135 @@
             android:layout_weight="1"
             android:text="文件浏览"
             android:textColor="#FFFFFF"
-            android:textSize="17sp"
+            android:textSize="18sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tv_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#BBDEFB"
+            android:textColor="#D6E6FA"
             android:textSize="13sp" />
     </LinearLayout>
 
+    <!-- 当前路径 -->
     <TextView
         android:id="@+id/tv_path"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#E3F2FD"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_chips"
+        android:ellipsize="middle"
         android:padding="10dp"
+        android:singleLine="true"
         android:text="/"
         android:textColor="#0D47A1"
-        android:textSize="13sp"
-        android:singleLine="true"
-        android:ellipsize="middle" />
+        android:textSize="13sp" />
 
+    <!-- 操作按钮：两行，避免拥挤 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="10dp">
 
         <Button
             android:id="@+id/btn_up"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
             android:text="返回上级"
+            android:textColor="#1565C0"
             android:textSize="13sp" />
 
         <Button
             android:id="@+id/btn_all_videos"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="40dp"
             android:layout_marginLeft="8dp"
-            android:layout_weight="1"
+            android:layout_weight="1.2"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
             android:text="当前目录找视频"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btn_select_all"
-            android:layout_width="0dp"
-            android:layout_height="42dp"
-            android:layout_marginLeft="8dp"
-            android:layout_weight="1"
-            android:text="全选"
+            android:textColor="#1565C0"
             android:textSize="13sp" />
     </LinearLayout>
-
-    <ListView
-        android:id="@+id/list_view"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#FFFFFF"
-        android:divider="#ECEFF1"
-        android:dividerHeight="1dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="8dp">
+
+        <Button
+            android:id="@+id/btn_select_all"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="全选视频"
+            android:textColor="#1565C0"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_upload"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_marginLeft="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_btn_primary"
+            app:backgroundTint="@null"
+            android:text="↑ 上传文件到此目录"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 文件列表 -->
+    <ListView
+        android:id="@+id/list_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="1"
+        android:background="#FFFFFF"
+        android:divider="#EEF1F5"
+        android:dividerHeight="1dp"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp" />
+
+    <!-- 底部操作栏 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="12dp"
-        android:background="#FFFFFF">
+        android:background="#FFFFFF"
+        android:padding="12dp">
 
         <TextView
             android:id="@+id/tv_download_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="勾选视频后点下载"
+            android:text="点视频名称勾选，点文件夹进入"
             android:textColor="#546E7A"
             android:textSize="12sp" />
 
         <Button
             android:id="@+id/btn_download"
             android:layout_width="match_parent"
-            android:layout_height="50dp"
+            android:layout_height="46dp"
             android:layout_marginTop="8dp"
-            android:backgroundTint="#1565C0"
+            android:background="@drawable/bg_btn_primary"
+            app:backgroundTint="@null"
             android:text="下载选中 (0)"
             android:textColor="#FFFFFF"
             android:textSize="16sp"

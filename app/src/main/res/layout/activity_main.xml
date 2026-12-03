@@ -1,20 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F7FA">
+    android:background="#F4F6FA">
 
-    <!-- 标题栏 -->
-    <TextView
+    <!-- 渐变头部 -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:padding="18dp"
-        android:text="70迈视频提取"
-        android:textColor="#FFFFFF"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        android:background="#1565C0" />
+        android:orientation="vertical"
+        android:background="@drawable/bg_header"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="70迈 · 视频提取"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="连接后视镜，浏览并提取录像"
+            android:textColor="#D6E6FA"
+            android:textSize="13sp" />
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -26,162 +41,203 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="14dp">
 
-            <!-- 使用说明 -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="用法：\n① 手机开热点让后视镜连上（或两者同连家里 WiFi）\n② 后视镜 FTP 要开着：装了「70迈FTP服务」会自动开；否则需在后视镜 ES 里点「PC 网络/远程管理」启动\n③ 本机点「扫描」，或手动填后视镜【当前】IP 和端口（默认 3721）\n④ 点「连接并列出视频」，勾选要下的录像即可\n\n连接后只扫描 /storage/sdcard1/DCIM/Camera/ 里的录像，不会全盘找。\nIP 每次联网可能变化，务必用当前地址。"
-                android:textColor="#546E7A"
-                android:textSize="13sp"
-                android:lineSpacingExtra="4dp"
-                android:background="#FFFFFF"
-                android:padding="12dp" />
-
-            <!-- 地址与端口 -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="后视镜 FTP 地址"
-                android:textColor="#37474F"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
+            <!-- 连接卡片 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="16dp">
 
-                <EditText
-                    android:id="@+id/et_host"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:background="@android:drawable/edit_text"
-                    android:hint="例如 192.168.43.24"
-                    android:inputType="text"
-                    android:paddingLeft="10dp"
-                    android:paddingRight="10dp"
-                    android:singleLine="true"
-                    android:textSize="15sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="① 连接设置"
+                    android:textColor="#0D47A1"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-                <EditText
-                    android:id="@+id/et_port"
-                    android:layout_width="76dp"
-                    android:layout_height="48dp"
-                    android:layout_marginLeft="8dp"
-                    android:background="@android:drawable/edit_text"
-                    android:hint="端口(默认3721)"
-                    android:inputType="number"
-                    android:paddingLeft="8dp"
-                    android:paddingRight="8dp"
-                    android:singleLine="true"
-                    android:text="3721"
-                    android:textSize="15sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="后视镜 FTP 地址与端口"
+                    android:textColor="#546E7A"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/et_host"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input"
+                        android:hint="例如 192.168.43.24"
+                        android:inputType="text"
+                        android:paddingLeft="12dp"
+                        android:paddingRight="12dp"
+                        android:singleLine="true"
+                        android:textColor="#263238"
+                        android:textSize="15sp" />
+
+                    <EditText
+                        android:id="@+id/et_port"
+                        android:layout_width="82dp"
+                        android:layout_height="46dp"
+                        android:layout_marginLeft="8dp"
+                        android:background="@drawable/bg_input"
+                        android:hint="端口"
+                        android:inputType="number"
+                        android:paddingLeft="10dp"
+                        android:paddingRight="10dp"
+                        android:singleLine="true"
+                        android:text="3721"
+                        android:textColor="#263238"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_chips"
+                    android:padding="8dp"
+                    android:textColor="#1565C0"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tv_advanced"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="▸ 登录账号（默认匿名，一般不用改）"
+                    android:textColor="#78909C"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:id="@+id/ll_advanced"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <EditText
+                        android:id="@+id/et_user"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input"
+                        android:hint="用户名"
+                        android:paddingLeft="12dp"
+                        android:singleLine="true"
+                        android:text="anonymous"
+                        android:textColor="#263238"
+                        android:textSize="14sp" />
+
+                    <EditText
+                        android:id="@+id/et_pass"
+                        android:layout_width="0dp"
+                        android:layout_height="44dp"
+                        android:layout_marginLeft="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input"
+                        android:hint="密码"
+                        android:paddingLeft="12dp"
+                        android:singleLine="true"
+                        android:text="anonymous@"
+                        android:textColor="#263238"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_scan"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_btn_secondary"
+                        app:backgroundTint="@null"
+                        android:text="扫描网段"
+                        android:textColor="#1565C0"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btn_connect"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginLeft="10dp"
+                        android:layout_weight="1.2"
+                        android:background="@drawable/bg_btn_primary"
+                        app:backgroundTint="@null"
+                        android:text="连接并浏览"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ProgressBar
+                    android:id="@+id/progress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:indeterminate="false"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tv_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_status"
+                    android:lineSpacingExtra="3dp"
+                    android:padding="10dp"
+                    android:text="就绪。先确保手机已连上后视镜热点，或后视镜已连上手机热点。"
+                    android:textColor="#37474F"
+                    android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- 历史地址 -->
-            <TextView
-                android:id="@+id/tv_history"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:textColor="#1565C0"
-                android:textSize="13sp" />
-
-            <!-- 账号高级选项 -->
-            <TextView
-                android:id="@+id/tv_advanced"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="▸ 登录账号（默认匿名，一般不用改）"
-                android:textColor="#546E7A"
-                android:textSize="13sp" />
-
+            <!-- 使用说明卡片 -->
             <LinearLayout
-                android:id="@+id/ll_advanced"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal"
-                android:visibility="gone">
+                android:layout_marginTop="14dp"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="16dp">
 
-                <EditText
-                    android:id="@+id/et_user"
-                    android:layout_width="0dp"
-                    android:layout_height="46dp"
-                    android:layout_weight="1"
-                    android:background="@android:drawable/edit_text"
-                    android:hint="用户名"
-                    android:paddingLeft="10dp"
-                    android:singleLine="true"
-                    android:text="anonymous"
-                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="② 使用说明"
+                    android:textColor="#0D47A1"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-                <EditText
-                    android:id="@+id/et_pass"
-                    android:layout_width="0dp"
-                    android:layout_height="46dp"
-                    android:layout_marginLeft="8dp"
-                    android:layout_weight="1"
-                    android:background="@android:drawable/edit_text"
-                    android:hint="密码"
-                    android:paddingLeft="10dp"
-                    android:singleLine="true"
-                    android:text="anonymous@"
-                    android:textSize="14sp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:lineSpacingExtra="4dp"
+                    android:text="① 手机开热点让后视镜连上（或两者同连家里 WiFi）\n② 后视镜 FTP 要开着：装了「70迈FTP服务」会自动开；否则需在后视镜 ES 里点「PC 网络/远程管理」启动\n③ 本机点「扫描」，或手动填后视镜【当前】IP 和端口（默认 3721）\n④ 点「连接并浏览」，进入后从根目录开始，可进入任意文件夹\n⑤ 勾选视频下载；点「上传文件」可把手机文件上传到当前目录\n\nIP 每次联网可能变化，务必用当前地址。"
+                    android:textColor="#546E7A"
+                    android:textSize="13sp" />
             </LinearLayout>
-
-            <!-- 操作按钮 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btn_scan"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_weight="1"
-                    android:text="扫描网段"
-                    android:textSize="14sp" />
-
-                <Button
-                    android:id="@+id/btn_connect"
-                    android:layout_width="0dp"
-                    android:layout_height="48dp"
-                    android:layout_marginLeft="10dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#1565C0"
-                    android:text="连接并列出视频"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <ProgressBar
-                android:id="@+id/progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:indeterminate="false"
-                android:visibility="gone" />
-
-            <!-- 状态 -->
-            <TextView
-                android:id="@+id/tv_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="就绪。先确保手机已连上后视镜热点或后视镜已连上手机热点。"
-                android:textColor="#37474F"
-                android:textSize="13sp"
-                android:lineSpacingExtra="3dp" />
 
             <Space
                 android:layout_width="match_parent"

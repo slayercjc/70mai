@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
  *  - 字符编码显式用 Charset.forName("UTF-8")
  *
  * 支持的命令（覆盖手机端 FtpRepo.kt 的全部调用）：
- *  USER PASS SYST FEAT OPTS TYPE PWD CWD CDUP PASV EPSV LIST NLST RETR REST SIZE MDTM NOOP QUIT
+ *  USER PASS SYST FEAT OPTS TYPE PWD CWD CDUP PASV EPSV LIST NLST RETR REST STOR SIZE MDTM NOOP QUIT
  *
  * 安全：只能访问 rootDir（外部存储根目录）之内的文件，阻止 ../ 越界。
  */
@@ -167,6 +167,7 @@ class FtpServer(
                     writer.write(" SIZE\r\n")
                     writer.write(" REST STREAM\r\n")
                     writer.write(" PASV\r\n")
+                    writer.write(" STOR\r\n")
                     writer.write(" EPSV\r\n")
                     writer.write("211 End\r\n")
                     writer.flush()
@@ -204,6 +205,7 @@ class FtpServer(
                 }
                 "LIST", "NLST" -> doList(cmd, arg)
                 "RETR" -> doRetrieve(arg)
+                "STOR" -> doStore(arg)
                 "REST" -> {
                     restOffset = arg.toLongOrNull() ?: 0L
                     reply(350, "Restarting at $restOffset")
@@ -394,6 +396,54 @@ class FtpServer(
                 reply(451, "Retrieve error: ${e.message ?: "unknown"}")
             } finally {
                 try { input?.close() } catch (_: Exception) {}
+                try { data?.close() } catch (_: Exception) {}
+            }
+        }
+
+        // ---------- STOR（上传，支持 REST 断点续传）----------
+        private fun doStore(arg: String) {
+            val f = resolve(arg)
+            if (f == null) {
+                reply(550, "Permission denied: path outside shared root")
+                return
+            }
+            // 目标为目录时拒绝，避免歧义
+            if (f.isDirectory) {
+                reply(550, "Cannot store to a directory")
+                return
+            }
+            val parent = f.parentFile
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                reply(550, "Cannot create directory")
+                return
+            }
+            reply(150, "Opening binary data connection for $arg")
+            var data: Socket? = null
+            var output: BufferedOutputStream? = null
+            try {
+                data = acceptData()
+                if (data == null) {
+                    reply(425, "Can't open data connection")
+                    return
+                }
+                val append = restOffset > 0
+                output = BufferedOutputStream(FileOutputStream(f, append), 64 * 1024)
+                val input = data.getInputStream()
+                val buf = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    output.write(buf, 0, n)
+                    total += n
+                }
+                output.flush()
+                restOffset = 0L
+                reply(226, "Transfer complete ($total bytes)")
+            } catch (e: Exception) {
+                reply(451, "Store error: ${e.message ?: "unknown"}")
+            } finally {
+                try { output?.close() } catch (_: Exception) {}
                 try { data?.close() } catch (_: Exception) {}
             }
         }

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -54,6 +55,28 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
+    /** 上传进度独立显示，避免和下载进度串台 */
+    private val uploadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            val done = intent.getIntExtra(UploadService.EXTRA_DONE, 0)
+            val total = intent.getIntExtra(UploadService.EXTRA_TOTAL, 0)
+            val name = intent.getStringExtra(UploadService.EXTRA_NAME) ?: ""
+            val error = intent.getStringExtra(UploadService.EXTRA_ERROR)
+            val finished = intent.getBooleanExtra(UploadService.EXTRA_FINISHED, false)
+            if (error != null) {
+                tvDownloadStatus.text = "⚠ 上传错误：$error"
+                return
+            }
+            tvDownloadStatus.text = if (finished) {
+                name
+            } else if (total > 0) {
+                "上传 $done/$total  ·  $name"
+            } else {
+                name
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_browser)
@@ -87,20 +110,81 @@ class BrowserActivity : AppCompatActivity() {
             updateDownloadButton()
         }
         btnDownload.setOnClickListener { startDownload() }
+        findViewById<View>(R.id.btn_upload).setOnClickListener { pickFilesToUpload() }
+    }
+
+    /** 调用系统文件选择器，选中的文件上传到当前目录 */
+    private fun pickFilesToUpload() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, REQ_PICK_UPLOAD)
+        } catch (e: Exception) {
+            toast("无法打开文件选择器：${e.message}")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PICK_UPLOAD || resultCode != RESULT_OK || data == null) return
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        } ?: data.data?.let { uris.add(it) }
+        if (uris.isEmpty()) {
+            toast("没有选中文件")
+            return
+        }
+        // 持久化读取权限，避免 Service 异步读取时授权过期
+        for (uri in uris) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {}
+        }
+        val intent = Intent(this, UploadService::class.java).apply {
+            action = UploadService.ACTION_UPLOAD
+            putParcelableArrayListExtra(UploadService.EXTRA_URIS, ArrayList(uris))
+            putExtra(UploadService.EXTRA_REMOTE_DIR, currentPath)
+            putExtra(UploadService.EXTRA_HOST, cfg.host)
+            putExtra(UploadService.EXTRA_PORT, cfg.port)
+            putExtra(UploadService.EXTRA_USER, cfg.user)
+            putExtra(UploadService.EXTRA_PASS, cfg.password)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        tvDownloadStatus.text = "已开始上传 ${uris.size} 个文件到 $currentPath，可看通知栏进度"
+    }
+
+    companion object {
+        private const val REQ_PICK_UPLOAD = 2001
     }
 
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter(DownloadService.BROADCAST_PROGRESS)
+        val upFilter = IntentFilter(UploadService.BROADCAST_PROGRESS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(progressReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(uploadReceiver, upFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(progressReceiver, filter)
+            registerReceiver(uploadReceiver, upFilter)
         }
     }
 
     override fun onStop() {
         try { unregisterReceiver(progressReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(uploadReceiver) } catch (_: Exception) {}
         super.onStop()
     }
 

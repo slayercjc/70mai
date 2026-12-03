@@ -3,7 +3,6 @@ package com.slayercjc.maivideo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import java.io.File
 import java.io.FileOutputStream
 import android.util.LruCache
@@ -87,15 +86,12 @@ object ThumbLoader {
                     2_000_000L,  // 2s
                     3_000_000L   // 3s
                 )
-                val options = mutableListOf(
+                val options = listOf(
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                     MediaMetadataRetriever.OPTION_CLOSEST,
                     MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
                     MediaMetadataRetriever.OPTION_NEXT_SYNC
                 )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    options.add(MediaMetadataRetriever.OPTION_ANY_SYNC)
-                }
                 // 先按 option 优先、再按时间点遍历（CLOSEST_SYNC 最接近"首帧"语义）
                 for (opt in options) {
                     for (t in times) {

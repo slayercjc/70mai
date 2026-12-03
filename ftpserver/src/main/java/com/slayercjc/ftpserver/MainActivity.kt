@@ -73,7 +73,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(22), dp(20), dp(22))
         }
         header.addView(TextView(this).apply {
-            text = "70迈 FTP 服务"
+            text = "70迈 FTP 服务端"
             textSize = 21f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)

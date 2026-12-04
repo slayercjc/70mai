@@ -34,6 +34,9 @@ class BrowserActivity : AppCompatActivity() {
     private lateinit var btnDownload: Button
     private lateinit var adapter: FileAdapter
 
+    /** 列表是否正在滚动：滚动中暂停缩略图请求，停下后统一加载可见项 */
+    private var listIsScrolling = false
+
     private var currentPath = "/"
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
@@ -117,7 +120,8 @@ class BrowserActivity : AppCompatActivity() {
         // C: 滚动中暂停缩略图请求，停下后只加载当前可见项，避免快速划过触发几十次取流
         listView.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: android.widget.AbsListView?, scrollState: Int) {
-                if (scrollState == android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+                listIsScrolling = scrollState != android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+                if (!listIsScrolling) {
                     adapter.notifyDataSetChanged() // 停下后重新 bind 可见项，触发缩略图加载
                 }
             }
@@ -499,8 +503,7 @@ class BrowserActivity : AppCompatActivity() {
             thumb.setImageBitmap(null)
             thumb.visibility = View.GONE
             thumb.tag = file.path
-            val scrolling = listView.scrollState != android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE
-            if (!scrolling && !file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
+            if (!listIsScrolling && !file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
                 val cfgNow = cfg
                 lifecycleScope.launch(Dispatchers.IO) {
                     val bmp = ThumbLoader.load(cfgNow, file, cacheDir)

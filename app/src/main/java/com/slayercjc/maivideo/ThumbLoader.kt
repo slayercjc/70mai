@@ -15,7 +15,7 @@ import java.util.concurrent.Semaphore
 /**
  * FTP 文件缩略图加载器：零第三方依赖。
  *  - 内存 LruCache（4MB，统一缩放到 160px 后缓存，可容纳数百张）
- *  - 磁盘缓存（cacheDir/thumb/*.jpg，key 含 host/port/path/size，重启仍可用）
+ *  - 磁盘缓存（cacheDir/thumb/ 下的 JPG，key 含 host/port/path/size，重启仍可用）
  *  - 请求去重（同一文件并发只取一次流）+ 失败记忆（本次会话不再反复重试）
  *  - 最多 2 个并发 FTP 连接，不占用列表/下载的单连接
  */
@@ -58,6 +58,8 @@ object ThumbLoader {
 
         val result = try {
             loadInternal(cfg, file, cacheDir, key)
+        } catch (_: Exception) {
+            null
         } finally {
             inFlight.remove(key)
         }

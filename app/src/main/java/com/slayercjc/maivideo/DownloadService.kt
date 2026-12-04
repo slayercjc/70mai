@@ -55,6 +55,9 @@ class DownloadService : Service() {
         const val EXTRA_PERCENT = "percent"
         const val EXTRA_FINISHED = "finished"
         const val EXTRA_ERROR = "error"
+        // 已传/总字节数，供下载弹窗显示精确进度；默认参数保证旧调用点不受影响
+        const val EXTRA_BYTES = "bytes"
+        const val EXTRA_TOTAL_BYTES = "total_bytes"
 
         private const val CHANNEL_ID = "download_channel"
         private const val NOTIFY_ID = 1001
@@ -226,7 +229,10 @@ class DownloadService : Service() {
                             if (percent != lastPercent) {
                                 lastPercent = percent
                                 updateNotification(index + 1, files.size, name, if (percent < 0) 0 else percent)
-                                publishProgress(index, files.size, name, if (percent < 0) 0 else percent, false, null)
+                                publishProgress(
+                                    index, files.size, name, if (percent < 0) 0 else percent,
+                                    false, null, bytes = total, totalBytes = known
+                                )
                             }
                         },
                         shouldCancel = { cancelled }
@@ -342,7 +348,8 @@ class DownloadService : Service() {
 
     private fun publishProgress(
         done: Int, total: Int, name: String, percent: Int,
-        finished: Boolean, error: String?
+        finished: Boolean, error: String?,
+        bytes: Long = 0L, totalBytes: Long = 0L
     ) {
         val i = Intent(BROADCAST_PROGRESS).apply {
             putExtra(EXTRA_DONE, done)
@@ -351,6 +358,8 @@ class DownloadService : Service() {
             putExtra(EXTRA_PERCENT, percent)
             putExtra(EXTRA_FINISHED, finished)
             putExtra(EXTRA_ERROR, error)
+            putExtra(EXTRA_BYTES, bytes)
+            putExtra(EXTRA_TOTAL_BYTES, totalBytes)
             setPackage(packageName)
         }
         sendBroadcast(i)

@@ -1,5 +1,6 @@
 package com.slayercjc.maivideo
 
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.ListView
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -41,12 +43,21 @@ class BrowserActivity : AppCompatActivity() {
     private var internalPath: String? = null
     private var sdcardPath: String? = null
 
+    /** 下载进度弹窗：任何关闭方式（×/返回键/取消按钮）都视为取消下载 */
+    private var downloadDialog: AlertDialog? = null
+    private var downloadDialogView: View? = null
+    private var isDownloading = false
+
     private val progressReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             val done = intent.getIntExtra(DownloadService.EXTRA_DONE, 0)
             val total = intent.getIntExtra(DownloadService.EXTRA_TOTAL, 0)
             val name = intent.getStringExtra(DownloadService.EXTRA_NAME) ?: ""
             val error = intent.getStringExtra(DownloadService.EXTRA_ERROR)
+            val percent = intent.getIntExtra(DownloadService.EXTRA_PERCENT, 0)
+            val bytes = intent.getLongExtra(DownloadService.EXTRA_BYTES, 0L)
+            val totalBytes = intent.getLongExtra(DownloadService.EXTRA_TOTAL_BYTES, 0L)
+            val finished = intent.getBooleanExtra(DownloadService.EXTRA_FINISHED, false)
             if (error != null) {
                 tvDownloadStatus.text = "⚠ 错误：$error"
             }
@@ -56,8 +67,15 @@ class BrowserActivity : AppCompatActivity() {
             } else {
                 tvDownloadStatus.text = name
             }
-            btnDownload.isEnabled = true
-            btnDownload.text = "下载选中 (${selected.size})"
+            if (finished) {
+                // 完成或连接失败：关弹窗、恢复按钮
+                dismissDownloadDialog()
+                isDownloading = false
+                btnDownload.isEnabled = true
+                btnDownload.text = "下载选中 (${selected.size})"
+            } else if (isDownloading) {
+                updateDownloadDialog(done, total, name, percent, bytes, totalBytes)
+            }
         }
     }
 
@@ -96,6 +114,17 @@ class BrowserActivity : AppCompatActivity() {
         btnDownload = findViewById(R.id.btn_download)
         adapter = FileAdapter()
         listView.adapter = adapter
+        // C: 滚动中暂停缩略图请求，停下后只加载当前可见项，避免快速划过触发几十次取流
+        listView.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView?, scrollState: Int) {
+                if (scrollState == android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
+                    adapter.notifyDataSetChanged() // 停下后重新 bind 可见项，触发缩略图加载
+                }
+            }
+            override fun onScroll(
+                view: android.widget.AbsListView?, first: Int, visible: Int, total: Int
+            ) {}
+        })
 
         // 从 FTP 根目录开始，可自由浏览所有目录
         loadDir("/")
@@ -327,9 +356,102 @@ class BrowserActivity : AppCompatActivity() {
         } else {
             startService(intent)
         }
+        isDownloading = true
         btnDownload.isEnabled = false
         btnDownload.text = "下载中…"
-        tvDownloadStatus.text = "已启动后台下载，可看通知栏进度"
+        tvDownloadStatus.text = "下载已开始，可在此弹窗查看进度；切到后台后看通知栏"
+        showDownloadDialog(chosen.size)
+    }
+
+    /** 显示下载进度弹窗；× / 返回键 / 取消按钮均走 cancelDownload */
+    private fun showDownloadDialog(total: Int) {
+        val view = layoutInflater.inflate(R.layout.dialog_download, null)
+        view.findViewById<View>(R.id.btn_dlg_close).setOnClickListener { cancelDownload() }
+        view.findViewById<View>(R.id.btn_dlg_cancel).setOnClickListener { cancelDownload() }
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false) // 返回键/点外部统一在 onBackPressed 处理，确保一定发取消广播
+            .create()
+        dlg.setOnShowListener {
+            updateDownloadDialog(0, total, "准备下载…", 0, 0L, 0L)
+        }
+        downloadDialog = dlg
+        downloadDialogView = view
+        // 毛玻璃：窗口背景透明 + 背后内容模糊（API 31+）。反射调用避免低版本编译/运行报错
+        dlg.show()
+        applyGlassBackground(dlg)
+    }
+
+    /** 弹窗毛玻璃：API 31+ 模糊窗口背后内容；低版本仅保留卡片半透明效果 */
+    private fun applyGlassBackground(dlg: AlertDialog) {
+        val w = dlg.window ?: return
+        try {
+            // 去掉 dialog 默认白色窗口背景，露出后面被模糊的内容
+            w.setBackgroundDrawableResource(android.R.color.transparent)
+            w.setDimAmount(0.28f)
+            if (Build.VERSION.SDK_INT >= 31) {
+                val flagBlurBehind =
+                    android.view.WindowManager.LayoutParams::class.java
+                        .getField("FLAG_BLUR_BEHIND").getInt(null)
+                w.addFlags(flagBlurBehind)
+                val m = android.view.Window::class.java
+                    .getMethod("setBlurBehindRadius", Int::class.javaPrimitiveType)
+                m.invoke(w, 20)
+            }
+        } catch (_: Throwable) {
+            // 个别 ROM 不支持窗口模糊时，退回普通半透明卡片，不影响功能
+        }
+    }
+
+    private fun updateDownloadDialog(
+        done: Int, total: Int, name: String, percent: Int, bytes: Long, totalBytes: Long
+    ) {
+        val v = downloadDialogView ?: return
+        v.findViewById<TextView>(R.id.tv_dlg_count)?.text =
+            "第 ${done + 1} / ${total} 个文件"
+        v.findViewById<TextView>(R.id.tv_dlg_name)?.text = name
+        v.findViewById<TextView>(R.id.tv_dlg_percent)?.text = "$percent%"
+        v.findViewById<ProgressBar>(R.id.pb_dlg)?.progress = percent.coerceIn(0, 100)
+        val bytesText = if (totalBytes > 0) {
+            "${formatSize(bytes)} / ${formatSize(totalBytes)}"
+        } else if (bytes > 0) {
+            "已传 ${formatSize(bytes)}  ·  总大小未知"
+        } else {
+            "已传 0  ·  总大小未知"
+        }
+        v.findViewById<TextView>(R.id.tv_dlg_bytes)?.text = bytesText
+    }
+
+    /** 任何取消入口：发 ACTION_CANCEL 中断传输，关弹窗，恢复按钮 */
+    private fun cancelDownload() {
+        val intent = Intent(this, DownloadService::class.java).apply {
+            action = DownloadService.ACTION_CANCEL
+        }
+        startService(intent)
+        dismissDownloadDialog()
+        isDownloading = false
+        btnDownload.isEnabled = true
+        btnDownload.text = "下载选中 (${selected.size})"
+        tvDownloadStatus.text = "下载已取消（已下完的文件保留，当前文件丢弃可续传）"
+    }
+
+    private fun dismissDownloadDialog() {
+        try { downloadDialog?.dismiss() } catch (_: Exception) {}
+        downloadDialog = null
+        downloadDialogView = null
+    }
+
+    override fun onBackPressed() {
+        if (isDownloading && downloadDialog?.isShowing == true) {
+            cancelDownload()
+            return
+        }
+        super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        dismissDownloadDialog()
+        super.onDestroy()
     }
 
     private fun updateDownloadButton() {
@@ -377,7 +499,8 @@ class BrowserActivity : AppCompatActivity() {
             thumb.setImageBitmap(null)
             thumb.visibility = View.GONE
             thumb.tag = file.path
-            if (!file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
+            val scrolling = listView.scrollState != android.widget.AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+            if (!scrolling && !file.isDir && !file.isParent && ThumbLoader.isThumbnailable(file.name)) {
                 val cfgNow = cfg
                 lifecycleScope.launch(Dispatchers.IO) {
                     val bmp = ThumbLoader.load(cfgNow, file, cacheDir)

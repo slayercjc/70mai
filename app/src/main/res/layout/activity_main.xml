@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F4F6FA">
+    android:background="#FFFFFF">
 
     <!-- 渐变头部 -->
     <LinearLayout
@@ -27,7 +27,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="连接后视镜，管理与传输录像"
-            android:textColor="#D6E6FA"
+            android:textColor="#FFD5C7"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -55,7 +55,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="① 连接设置"
-                    android:textColor="#0D47A1"
+                    android:textColor="#BF360C"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -110,7 +110,7 @@
                     android:layout_marginTop="10dp"
                     android:background="@drawable/bg_chips"
                     android:padding="8dp"
-                    android:textColor="#1565C0"
+                    android:textColor="#D84315"
                     android:textSize="12sp" />
 
                 <TextView
@@ -172,7 +172,7 @@
                         android:background="@drawable/bg_btn_secondary"
                         app:backgroundTint="@null"
                         android:text="扫描网段"
-                        android:textColor="#1565C0"
+                        android:textColor="#D84315"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -225,7 +225,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="② 使用说明"
-                    android:textColor="#0D47A1"
+                    android:textColor="#BF360C"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -234,7 +234,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="① 手机开热点让后视镜连上（或两者同连家里 WiFi）\n② 后视镜 FTP 要开着：装了「70迈FTP服务」会自动开；否则需在后视镜 ES 里点「PC 网络/远程管理」启动\n③ 本机点「扫描」，或手动填后视镜【当前】IP 和端口（默认 3721）\n④ 点「连接并浏览」，进入后从根目录开始，可进入任意文件夹\n⑤ 勾选视频下载；点「上传文件」可把手机文件上传到当前目录\n\nIP 每次联网可能变化，务必用当前地址。"
+                    android:text="① 手机开热点让后视镜连上（或两者同连家里 WiFi）\n② 后视镜 FTP 要开着：装了「70迈智能后视镜FTP服务」会自动开；否则需在后视镜 ES 里点「PC 网络/远程管理」启动\n③ 本机点「扫描」，或手动填后视镜【当前】IP 和端口（默认 3721）\n④ 点「连接并浏览」，进入后从根目录开始，可进入任意文件夹\n⑤ 勾选视频下载；点「上传文件」可把手机文件上传到当前目录\n\nIP 每次联网可能变化，务必用当前地址。"
                     android:textColor="#546E7A"
                     android:textSize="13sp" />
             </LinearLayout>

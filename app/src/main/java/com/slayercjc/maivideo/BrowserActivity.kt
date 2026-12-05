@@ -381,30 +381,7 @@ class BrowserActivity : AppCompatActivity() {
         }
         downloadDialog = dlg
         downloadDialogView = view
-        // 毛玻璃：窗口背景透明 + 背后内容模糊（API 31+）。反射调用避免低版本编译/运行报错
         dlg.show()
-        applyGlassBackground(dlg)
-    }
-
-    /** 弹窗毛玻璃：API 31+ 模糊窗口背后内容；低版本仅保留卡片半透明效果 */
-    private fun applyGlassBackground(dlg: AlertDialog) {
-        val w = dlg.window ?: return
-        try {
-            // 去掉 dialog 默认白色窗口背景，露出后面被模糊的内容
-            w.setBackgroundDrawableResource(android.R.color.transparent)
-            w.setDimAmount(0.28f)
-            if (Build.VERSION.SDK_INT >= 31) {
-                val flagBlurBehind =
-                    android.view.WindowManager.LayoutParams::class.java
-                        .getField("FLAG_BLUR_BEHIND").getInt(null)
-                w.addFlags(flagBlurBehind)
-                val m = android.view.Window::class.java
-                    .getMethod("setBlurBehindRadius", Int::class.javaPrimitiveType)
-                m.invoke(w, 20)
-            }
-        } catch (_: Throwable) {
-            // 个别 ROM 不支持窗口模糊时，退回普通半透明卡片，不影响功能
-        }
     }
 
     private fun updateDownloadDialog(

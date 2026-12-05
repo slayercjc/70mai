@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F4F6FA">
+    android:background="#FFFFFF">
 
     <!-- 蓝色圆角卡片标题栏：左上角 < 返回图标 -->
     <LinearLayout
@@ -45,7 +45,7 @@
             android:id="@+id/tv_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#D6E6FA"
+            android:textColor="#FFD5C7"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -62,7 +62,7 @@
         android:padding="10dp"
         android:singleLine="true"
         android:text="/"
-        android:textColor="#0D47A1"
+        android:textColor="#BF360C"
         android:textSize="13sp" />
 
     <!-- 存储位置快捷切换：一键进入内部存储 / SD 卡 -->
@@ -83,7 +83,7 @@
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
             android:text="内部存储"
-            android:textColor="#1565C0"
+            android:textColor="#D84315"
             android:textSize="12sp" />
 
         <Button
@@ -96,7 +96,7 @@
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
             android:text="SD 卡"
-            android:textColor="#1565C0"
+            android:textColor="#D84315"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -117,7 +117,7 @@
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
             android:text="搜视频"
-            android:textColor="#1565C0"
+            android:textColor="#D84315"
             android:textSize="13sp" />
 
         <Button
@@ -129,7 +129,7 @@
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
             android:text="全选"
-            android:textColor="#1565C0"
+            android:textColor="#D84315"
             android:textSize="13sp" />
 
         <Button
@@ -154,8 +154,9 @@
         android:layout_marginTop="10dp"
         android:layout_weight="1"
         android:background="#FFFFFF"
-        android:divider="#EEF1F5"
+        android:divider="#FBE9E2"
         android:dividerHeight="1dp"
+        android:listSelector="#1FE64A19"
         android:paddingLeft="8dp"
         android:paddingRight="8dp" />
 

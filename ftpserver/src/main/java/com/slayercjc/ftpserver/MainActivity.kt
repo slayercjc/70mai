@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
@@ -54,7 +55,7 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F4F6FA"))
+            setBackgroundColor(Color.WHITE)
         }
 
         // 渐变头部
@@ -63,15 +64,15 @@ class MainActivity : Activity() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.parseColor("#0D47A1"),
-                    Color.parseColor("#1565C0"),
-                    Color.parseColor("#42A5F5")
+                    Color.parseColor("#D84315"),
+                    Color.parseColor("#E64A19"),
+                    Color.parseColor("#FF7043")
                 )
             )
             setPadding(dp(20), dp(22), dp(20), dp(22))
         }
         header.addView(TextView(this).apply {
-            text = "70迈 FTP 服务端"
+            text = "70迈智能后视镜 FTP 服务端"
             textSize = 21f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -79,12 +80,12 @@ class MainActivity : Activity() {
         header.addView(TextView(this).apply {
             text = "让手机访问后视镜里的文件"
             textSize = 13f
-            setTextColor(Color.parseColor("#D6E6FA"))
+            setTextColor(Color.parseColor("#FFD5C7"))
             setPadding(0, dp(4), 0, 0)
         })
         root.addView(header)
 
-        val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#F4F6FA")) }
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.WHITE) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(20))
@@ -100,7 +101,7 @@ class MainActivity : Activity() {
             text = "① 连接信息"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0D47A1"))
+            setTextColor(Color.parseColor("#BF360C"))
         })
         tvStatus = TextView(this).apply {
             textSize = 14f
@@ -124,7 +125,7 @@ class MainActivity : Activity() {
             text = "② FTP 端口与开关"
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#0D47A1"))
+            setTextColor(Color.parseColor("#BF360C"))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10) }
@@ -293,20 +294,33 @@ class MainActivity : Activity() {
     private fun cardBg(): GradientDrawable = GradientDrawable().apply {
         setColor(Color.WHITE)
         cornerRadius = dp(14).toFloat()
-        setStroke(dp(1), Color.parseColor("#E3E8EF"))
+        setStroke(dp(1), Color.parseColor("#F4E0D8"))
     }
 
     private fun inputBg(): GradientDrawable = GradientDrawable().apply {
-        setColor(Color.parseColor("#F7F9FC"))
+        setColor(Color.parseColor("#FFFAF8"))
         cornerRadius = dp(10).toFloat()
-        setStroke(dp(1), Color.parseColor("#CFD8E3"))
+        setStroke(dp(1), Color.parseColor("#FFD5C7"))
     }
 
-    private fun primaryBtnBg(): GradientDrawable =
-        GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#1565C0"), Color.parseColor("#1976D2"))
-        ).apply { cornerRadius = dp(10).toFloat() }
+    private fun primaryBtnBg(): StateListDrawable = StateListDrawable().apply {
+        // 按下：深橘红
+        addState(
+            intArrayOf(android.R.attr.state_pressed),
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#BF360C"), Color.parseColor("#D84315"))
+            ).apply { cornerRadius = dp(10).toFloat() }
+        )
+        // 默认：橘红渐变
+        addState(
+            intArrayOf(),
+            GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#E64A19"), Color.parseColor("#F4511E"))
+            ).apply { cornerRadius = dp(10).toFloat() }
+        )
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

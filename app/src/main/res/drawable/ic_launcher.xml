@@ -4,10 +4,31 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <path
-        android:fillColor="#1565C0"
-        android:pathData="M8,10h20l4,5h8v23H8z" />
+
+    <!-- 橘红渐变圆角底 -->
+    <path android:pathData="M14,4 H34 A10,10 0 0 1 44,14 V34 A10,10 0 0 1 34,44 H14 A10,10 0 0 1 4,34 V14 A10,10 0 0 1 14,4 Z">
+        <gradient
+            android:type="linear"
+            android:angle="315"
+            android:startColor="#FF8A65"
+            android:endColor="#E64A19" />
+    </path>
+
+    <!-- 视频：白色播放三角 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M24,17a7,7 0,1 0,0 14a7,7 0,1 0,0 -14zM24,19.5a4.5,4.5 0,1 1,0 9a4.5,4.5 0,1 1,0 -9z" />
+        android:pathData="M17,12 L17,24 L28,18 Z" />
+
+    <!-- FTP 下载：白色向下箭头（竖线 + 三角） -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M22.4,25 H25.6 V33 H29 L24,38 L19,33 H22.4 Z" />
+
+    <!-- 底部两侧白色横线 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8,39 H16 V41 H8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,39 H40 V41 H32 Z" />
 </vector>

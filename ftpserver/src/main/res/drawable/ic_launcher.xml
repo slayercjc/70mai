@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 4.x 兼容图标（API<21，无 vector）：layer-list + shape。
-  FTP 简笔画：蓝色圆角背板 + 两条白色服务器条 + 绿色状态点。
+  沿用原 FTP 简笔画：橘红圆角背板 + 两条白色服务器条 + 橘红状态点/传输箭头。
   注意：inset 必须落在 48dp 图标尺寸内，否则图形被裁掉只剩纯色底板。
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 蓝色圆角底板 -->
+    <!-- 橘红渐变圆角底板 -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="315"
-                android:startColor="#0D47A1"
-                android:endColor="#1976D2"
+                android:startColor="#FF8A65"
+                android:endColor="#BF360C"
                 android:type="linear" />
             <corners android:radius="9dp" />
             <stroke android:width="1dp" android:color="#FFFFFF" />
         </shape>
     </item>
 
-    <!-- 上层服务器条（绿色状态点用右侧小圆表示） -->
+    <!-- 上层服务器条 -->
     <item android:top="12dp" android:bottom="25dp" android:left="9dp" android:right="11dp">
         <shape android:shape="rectangle">
             <solid android:color="#FFFFFF" />
@@ -35,24 +35,24 @@
         </shape>
     </item>
 
-    <!-- 上层绿色状态点 -->
+    <!-- 上层橘红状态点 -->
     <item android:top="16dp" android:bottom="28dp" android:left="12dp" android:right="32dp">
         <shape android:shape="oval">
-            <solid android:color="#66BB6A" />
+            <solid android:color="#FFAB91" />
         </shape>
     </item>
 
-    <!-- 下层绿色状态点 -->
+    <!-- 下层橘红状态点 -->
     <item android:top="30dp" android:bottom="14dp" android:left="12dp" android:right="32dp">
         <shape android:shape="oval">
-            <solid android:color="#66BB6A" />
+            <solid android:color="#FFAB91" />
         </shape>
     </item>
 
-    <!-- 右侧双向箭头指示（绿色竖条 + 上下三角由两个小矩形近似） -->
+    <!-- 右侧传输箭头（深橘竖条近似，压在白条上清晰） -->
     <item android:top="20dp" android:bottom="20dp" android:left="35dp" android:right="9dp">
         <shape android:shape="rectangle">
-            <solid android:color="#66BB6A" />
+            <solid android:color="#BF360C" />
         </shape>
     </item>
 </layer-list>

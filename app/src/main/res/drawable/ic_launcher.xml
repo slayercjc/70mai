@@ -5,39 +5,23 @@
     android:viewportWidth="48"
     android:viewportHeight="48">
 
-    <!-- 橘红渐变圆角底；fillColor 兜底，避免部分 ROM 丢弃 gradient 后变透明 -->
+    <!-- 橘红纯色圆角底：铺满画布，无白边（与服务端图标一致） -->
     <path
         android:fillColor="#E64A19"
-        android:pathData="M14,4 H34 A10,10 0 0 1 44,14 V34 A10,10 0 0 1 34,44 H14 A10,10 0 0 1 4,34 V14 A10,10 0 0 1 14,4 Z">
-        <gradient
-            android:type="linear"
-            android:angle="315"
-            android:startColor="#FF8A65"
-            android:endColor="#E64A19" />
-    </path>
+        android:pathData="M8,2 L40,2 C44.42,2 48,5.58 48,10 L48,38 C48,42.42 44.42,46 40,46 L8,46 C3.58,46 0,42.42 0,38 L0,10 C0,5.58 3.58,2 8,2 Z" />
 
-    <!-- 播放器：白色圆角窗口描边 -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.5"
-        android:pathData="M16,8 H32 A3,3 0 0 1 35,11 V23 A3,3 0 0 1 32,26 H16 A3,3 0 0 1 13,23 V11 A3,3 0 0 1 16,8 Z" />
-
-    <!-- 播放器：窗口内白色播放三角 -->
+    <!-- 播放器：白色实心大圆角块（与服务端白色主体呼应） -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M21,12.5 L21,21.5 L29.5,17 Z" />
+        android:pathData="M11,7 H37 A4,4 0 0 1 41,11 V28 A4,4 0 0 1 37,32 H11 A4,4 0 0 1 7,28 V11 A4,4 0 0 1 11,7 Z" />
 
-    <!-- FTP 下载：白色向下箭头（竖线 + 三角） -->
+    <!-- 播放三角：橘红挖在白块上 -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M22.4,28 H25.6 V33 H29 L24,38 L19,33 H22.4 Z" />
+        android:fillColor="#E64A19"
+        android:pathData="M20,12 L20,27 L32,19.5 Z" />
 
-    <!-- 底部两侧白色横线 -->
+    <!-- FTP 下载：白色向下箭头（放大） -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M8,39 H16 V41 H8 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M32,39 H40 V41 H32 Z" />
+        android:pathData="M22.2,34 H25.8 V38 H29.2 L24,43 L18.8,38 H22.2 Z" />
 </vector>

@@ -276,9 +276,8 @@ object FtpRepo {
         if (arr == null) throw IOException("无法读取目录：$path（路径不存在、权限不足或连接不稳定）")
 
         val result = mutableListOf<RemoteFile>()
-        if (path != "/" && path.isNotBlank()) {
-            result += RemoteFile("..", parentOf(path), true, 0, 0, false)
-        }
+        // 不再插入「..」返回上级条目：返回上一级统一用界面左上角 ‹ 按钮，
+        // 避免把该项误认成文件夹点进去后直接退回上级
         for (f: FTPFile in arr) {
             val name = f.name
             if (name == "." || name == "..") continue

@@ -46,6 +46,8 @@ class UploadService : Service() {
         const val EXTRA_PERCENT = "percent"
         const val EXTRA_FINISHED = "finished"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_BYTES = "bytes"          // 当前文件已上传字节
+        const val EXTRA_TOTAL_BYTES = "totalBytes" // 当前文件总字节
 
         private const val CHANNEL_ID = "upload_channel"
         private const val NOTIFY_ID = 1002
@@ -173,7 +175,7 @@ class UploadService : Service() {
                 val meta = queryMeta(uri)
                 val name = meta.first
                 val size = meta.second
-                publish(index, uris.size, name, 0, false, null)
+                publish(index, uris.size, name, 0, false, null, 0L, size)
                 var input: InputStream? = null
                 try {
                     input = contentResolver.openInputStream(uri)
@@ -192,7 +194,7 @@ class UploadService : Service() {
                                 lastPercent = percent
                                 val p = if (percent < 0) 0 else percent
                                 updateNotification(index + 1, uris.size, name, p)
-                                publish(index, uris.size, name, p, false, null)
+                                publish(index, uris.size, name, p, false, null, transferred, size)
                             }
                         },
                         shouldCancel = { cancelled }
@@ -245,7 +247,8 @@ class UploadService : Service() {
 
     private fun publish(
         done: Int, total: Int, name: String, percent: Int,
-        finished: Boolean, error: String?
+        finished: Boolean, error: String?,
+        bytes: Long = 0L, totalBytes: Long = 0L
     ) {
         val i = Intent(BROADCAST_PROGRESS).apply {
             putExtra(EXTRA_DONE, done)
@@ -254,6 +257,8 @@ class UploadService : Service() {
             putExtra(EXTRA_PERCENT, percent)
             putExtra(EXTRA_FINISHED, finished)
             putExtra(EXTRA_ERROR, error)
+            putExtra(EXTRA_BYTES, bytes)
+            putExtra(EXTRA_TOTAL_BYTES, totalBytes)
             setPackage(packageName)
         }
         sendBroadcast(i)

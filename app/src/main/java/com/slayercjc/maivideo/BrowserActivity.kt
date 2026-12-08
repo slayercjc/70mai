@@ -82,6 +82,11 @@ class BrowserActivity : AppCompatActivity() {
         }
     }
 
+    /** 上传进度弹窗：任何关闭方式（×/返回键/取消按钮）都视为取消上传 */
+    private var uploadDialog: AlertDialog? = null
+    private var uploadDialogView: View? = null
+    private var isUploading = false
+
     /** 上传进度独立显示，避免和下载进度串台 */
     private val uploadReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -89,10 +94,12 @@ class BrowserActivity : AppCompatActivity() {
             val total = intent.getIntExtra(UploadService.EXTRA_TOTAL, 0)
             val name = intent.getStringExtra(UploadService.EXTRA_NAME) ?: ""
             val error = intent.getStringExtra(UploadService.EXTRA_ERROR)
+            val percent = intent.getIntExtra(UploadService.EXTRA_PERCENT, 0)
+            val bytes = intent.getLongExtra(UploadService.EXTRA_BYTES, 0L)
+            val totalBytes = intent.getLongExtra(UploadService.EXTRA_TOTAL_BYTES, 0L)
             val finished = intent.getBooleanExtra(UploadService.EXTRA_FINISHED, false)
             if (error != null) {
                 tvDownloadStatus.text = "⚠ 上传错误：$error"
-                return
             }
             tvDownloadStatus.text = if (finished) {
                 name
@@ -101,8 +108,14 @@ class BrowserActivity : AppCompatActivity() {
             } else {
                 name
             }
-            // 上传完成后自动刷新当前目录，立即看到新文件
-            if (finished) loadDir(currentPath)
+            if (finished) {
+                dismissUploadDialog()
+                isUploading = false
+                // 上传完成后自动刷新当前目录，立即看到新文件
+                if (error == null) loadDir(currentPath)
+            } else if (isUploading) {
+                updateUploadDialog(done, total, name, percent, bytes, totalBytes)
+            }
         }
     }
 
@@ -211,7 +224,9 @@ class BrowserActivity : AppCompatActivity() {
         } else {
             startService(intent)
         }
-        tvDownloadStatus.text = "已开始上传 ${uris.size} 个文件到 $currentPath，可看通知栏进度"
+        isUploading = true
+        tvDownloadStatus.text = "上传已开始，可在此弹窗查看进度；切到后台后看通知栏"
+        showUploadDialog(uris.size)
     }
 
     /**
@@ -424,7 +439,66 @@ class BrowserActivity : AppCompatActivity() {
         downloadDialogView = null
     }
 
+    /** 显示上传进度弹窗；× / 返回键 / 取消按钮均走 cancelUpload */
+    private fun showUploadDialog(total: Int) {
+        val view = layoutInflater.inflate(R.layout.dialog_upload, null)
+        view.findViewById<View>(R.id.btn_dlg_close).setOnClickListener { cancelUpload() }
+        view.findViewById<View>(R.id.btn_dlg_cancel).setOnClickListener { cancelUpload() }
+        val dlg = AlertDialog.Builder(this)
+            .setView(view)
+            .setCancelable(false) // 返回键统一在 onBackPressed 处理，确保一定发取消广播
+            .create()
+        dlg.setOnShowListener {
+            updateUploadDialog(0, total, "准备上传…", 0, 0L, 0L)
+        }
+        uploadDialog = dlg
+        uploadDialogView = view
+        dlg.show()
+        // 去掉 AlertDialog 默认白色直角 window 背景，只保留卡片圆角
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
+    }
+
+    private fun updateUploadDialog(
+        done: Int, total: Int, name: String, percent: Int, bytes: Long, totalBytes: Long
+    ) {
+        val v = uploadDialogView ?: return
+        v.findViewById<TextView>(R.id.tv_dlg_count)?.text =
+            "第 ${done + 1} / ${total} 个文件"
+        v.findViewById<TextView>(R.id.tv_dlg_name)?.text = name
+        v.findViewById<TextView>(R.id.tv_dlg_percent)?.text = "$percent%"
+        v.findViewById<ProgressBar>(R.id.pb_dlg)?.progress = percent.coerceIn(0, 100)
+        val bytesText = if (totalBytes > 0) {
+            "${formatSize(bytes)} / ${formatSize(totalBytes)}"
+        } else if (bytes > 0) {
+            "已传 ${formatSize(bytes)}  ·  总大小未知"
+        } else {
+            "已传 0  ·  总大小未知"
+        }
+        v.findViewById<TextView>(R.id.tv_dlg_bytes)?.text = bytesText
+    }
+
+    /** 任何取消入口：发 ACTION_CANCEL 中断上传，关弹窗 */
+    private fun cancelUpload() {
+        val intent = Intent(this, UploadService::class.java).apply {
+            action = UploadService.ACTION_CANCEL
+        }
+        startService(intent)
+        dismissUploadDialog()
+        isUploading = false
+        tvDownloadStatus.text = "上传已取消（当前文件丢弃，未完成的文件需重新上传）"
+    }
+
+    private fun dismissUploadDialog() {
+        try { uploadDialog?.dismiss() } catch (_: Exception) {}
+        uploadDialog = null
+        uploadDialogView = null
+    }
+
     override fun onBackPressed() {
+        if (isUploading && uploadDialog?.isShowing == true) {
+            cancelUpload()
+            return
+        }
         if (isDownloading && downloadDialog?.isShowing == true) {
             cancelDownload()
             return
@@ -434,6 +508,7 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         dismissDownloadDialog()
+        dismissUploadDialog()
         super.onDestroy()
     }
 

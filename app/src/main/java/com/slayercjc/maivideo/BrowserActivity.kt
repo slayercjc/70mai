@@ -382,6 +382,8 @@ class BrowserActivity : AppCompatActivity() {
         downloadDialog = dlg
         downloadDialogView = view
         dlg.show()
+        // 去掉 AlertDialog 默认白色直角 window 背景，只保留卡片圆角，避免“方块套圆角”双层边缘
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private fun updateDownloadDialog(

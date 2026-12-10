@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -41,6 +42,12 @@ class BrowserActivity : AppCompatActivity() {
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
+
+    /** 选择模式：长按文件/视频后开启，此时才显示复选框与全选按钮 */
+    private var selectionMode = false
+    private lateinit var btnSelectAll: Button
+    /** 当前左滑展开的项（path），保证同时只有一项露出操作按钮 */
+    private var swipedPath: String? = null
 
     /** 探测到的实际存储入口；为 null 表示服务端上不存在，对应按钮不显示 */
     private var internalPath: String? = null
@@ -128,6 +135,8 @@ class BrowserActivity : AppCompatActivity() {
         tvCount = findViewById(R.id.tv_count)
         tvDownloadStatus = findViewById(R.id.tv_download_status)
         btnDownload = findViewById(R.id.btn_download)
+        btnSelectAll = findViewById(R.id.btn_select_all)
+        btnSelectAll.visibility = View.GONE // 默认不显示，长按进入选择模式后出现
         adapter = FileAdapter()
         listView.adapter = adapter
         // C: 滚动中暂停缩略图请求，停下后只加载当前可见项，避免快速划过触发几十次取流
@@ -147,7 +156,9 @@ class BrowserActivity : AppCompatActivity() {
         loadDir("/")
 
         findViewById<View>(R.id.btn_up).setOnClickListener {
-            if (currentPath == "/") {
+            if (selectionMode || swipedPath != null) {
+                exitSelectionMode()
+            } else if (currentPath == "/") {
                 toast("已经在根目录了")
             } else {
                 loadDir(parentOf(currentPath))
@@ -162,13 +173,13 @@ class BrowserActivity : AppCompatActivity() {
         btnSdcard.setOnClickListener { jumpToStorage(sdcardPath, "SD 卡") }
         detectStorages(btnInternal, btnSdcard)
         findViewById<View>(R.id.btn_all_videos).setOnClickListener { loadVideosOnly() }
-        findViewById<View>(R.id.btn_select_all).setOnClickListener {
+        btnSelectAll.setOnClickListener {
             val files = items.filter { isDownloadable(it) }
             val allSelected = files.isNotEmpty() && files.all { selected.containsKey(it.path) }
             selected.clear()
             if (!allSelected) files.forEach { selected[it.path] = it }
             tvDownloadStatus.text = if (allSelected) "已取消全选" else "已选中 ${selected.size} 个文件"
-            adapter.notifyDataSetChanged()
+            if (allSelected) exitSelectionMode() else adapter.notifyDataSetChanged()
             updateDownloadButton()
         }
         btnDownload.setOnClickListener { startDownload() }
@@ -313,11 +324,11 @@ class BrowserActivity : AppCompatActivity() {
                     currentPath = path
                     items.clear()
                     items.addAll(list)
-                    selected.clear() // 换目录清空勾选，避免误下
+                    exitSelectionMode(notify = false) // 换目录重置选择模式与勾选，避免误下
                     tvPath.text = path
                     tvCount.text = "${items.count { it.isVideo }} 个视频"
                     adapter.notifyDataSetChanged()
-                    tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "点文件勾选下载，点文件夹进入"
+                    tvDownloadStatus.text = if (items.isEmpty()) "此目录为空" else "长按文件进入选择模式，点文件夹进入"
                     updateDownloadButton()
                 }
             } catch (e: Exception) {
@@ -336,13 +347,13 @@ class BrowserActivity : AppCompatActivity() {
                 withUi {
                     items.clear()
                     items.addAll(list)
-                    selected.clear()
+                    exitSelectionMode(notify = false)
                     tvPath.text = "$root （含子目录）"
                     tvCount.text = "共 ${list.size} 个视频"
                     adapter.notifyDataSetChanged()
                     tvDownloadStatus.text =
                         if (list.isEmpty()) "当前文件夹及其子文件夹没找到视频（TS/MP4 等）"
-                        else "已列出当前文件夹及其子文件夹的 ${list.size} 个视频，勾选后可下载"
+                        else "已列出当前文件夹及其子文件夹的 ${list.size} 个视频，长按可勾选下载"
                     updateDownloadButton()
                 }
             } catch (e: Exception) {
@@ -380,6 +391,7 @@ class BrowserActivity : AppCompatActivity() {
         btnDownload.text = "下载中…"
         tvDownloadStatus.text = "下载已开始，可在此弹窗查看进度；切到后台后看通知栏"
         showDownloadDialog(chosen.size)
+        exitSelectionMode(notify = true) // 下载启动后退出选择模式，复选框收起
     }
 
     /** 显示下载进度弹窗；× / 返回键 / 取消按钮均走 cancelDownload */
@@ -503,6 +515,10 @@ class BrowserActivity : AppCompatActivity() {
             cancelDownload()
             return
         }
+        if (swipedPath != null || selectionMode) {
+            exitSelectionMode()
+            return
+        }
         super.onBackPressed()
     }
 
@@ -513,7 +529,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun updateDownloadButton() {
-        btnDownload.text = "下载选中 (${selected.size})"
+        if (!isDownloading) btnDownload.text = "下载选中 (${selected.size})"
     }
 
     private fun parentOf(path: String): String {
@@ -526,12 +542,38 @@ class BrowserActivity : AppCompatActivity() {
     private fun isDownloadable(file: FtpRepo.RemoteFile): Boolean =
         !file.isDir && !file.isParent && file.path != ".."
 
+    /** 长按文件/视频进入选择模式：此时才显示复选框与全选按钮 */
+    private fun enterSelectionMode(file: FtpRepo.RemoteFile) {
+        if (!isDownloadable(file)) return
+        if (!selectionMode) {
+            selectionMode = true
+            btnSelectAll.visibility = View.VISIBLE
+            tvDownloadStatus.text = "选择模式：点文件勾选，点「全选」批量选择"
+        }
+        selected[file.path] = file
+        adapter.notifyDataSetChanged()
+        updateDownloadButton()
+    }
+
+    /** 退出选择模式：清空勾选、隐藏复选框与全选按钮 */
+    private fun exitSelectionMode(notify: Boolean = true) {
+        selectionMode = false
+        selected.clear()
+        swipedPath = null
+        btnSelectAll.visibility = View.GONE
+        if (notify) adapter.notifyDataSetChanged()
+        updateDownloadButton()
+    }
+
     private fun withUi(block: () -> Unit) = runOnUiThread(block)
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     private inner class FileAdapter : BaseAdapter() {
         private val inflater = LayoutInflater.from(this@BrowserActivity)
+        private val touchSlop = android.view.ViewConfiguration.get(this@BrowserActivity).scaledTouchSlop
+        /** 两个操作按钮各 72dp，共 144dp */
+        private val actionsWidth = (144 * resources.displayMetrics.density).toInt()
 
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): FtpRepo.RemoteFile = items[position]
@@ -540,6 +582,7 @@ class BrowserActivity : AppCompatActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val view = convertView ?: inflater.inflate(R.layout.item_file, parent, false)
             val file = items[position]
+            val front = view.findViewById<View>(R.id.swipe_front)
             val cb = view.findViewById<CheckBox>(R.id.cb_select)
             val icon = view.findViewById<TextView>(R.id.tv_icon)
             val thumb = view.findViewById<ImageView>(R.id.iv_thumb)
@@ -547,11 +590,15 @@ class BrowserActivity : AppCompatActivity() {
             val meta = view.findViewById<TextView>(R.id.tv_meta)
 
             val selectable = isDownloadable(file)
-            cb.visibility = if (selectable) View.VISIBLE else View.INVISIBLE
+            // 复选框只在选择模式且该项可选时显示
+            cb.visibility = if (selectionMode && selectable) View.VISIBLE else View.GONE
             cb.isChecked = selected.containsKey(file.path)
             // 视频默认用 🎬 兜底；首帧加载成功会被真实缩略图覆盖
             icon.text = if (file.isParent) "⬆" else if (file.isDir) "📁" else if (file.isVideo) "🎬" else "📄"
             icon.visibility = View.VISIBLE
+
+            // 左滑展开状态：复用视图时按 swipedPath 复位，避免串位
+            front.translationX = if (swipedPath == file.path) -actionsWidth.toFloat() else 0f
 
             // 缩略图：先重置，避免 ListView 复用导致串位；再按当前文件异步加载
             thumb.setImageBitmap(null)
@@ -583,22 +630,116 @@ class BrowserActivity : AppCompatActivity() {
                 else resources.getColor(android.R.color.black)
             )
 
-            view.setOnClickListener {
-                when {
-                    file.isDir -> loadDir(file.path)
-                    selectable -> toggle(file)
-                    else -> toast("返回上一级请点「← 返回上级」按钮")
+            // 左滑操作按钮
+            view.findViewById<View>(R.id.btn_swipe_cancel).setOnClickListener {
+                swipedPath = null
+                front.translationX = 0f
+            }
+            view.findViewById<View>(R.id.btn_swipe_delete).setOnClickListener {
+                swipedPath = null
+                confirmDelete(file)
+            }
+
+            // 触摸：左滑展开 / 单击 / 长按
+            var downX = 0f
+            var downY = 0f
+            var downTranslation = 0f
+            var downTime = 0L
+            var dragging = false
+            front.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                        downTranslation = v.translationX
+                        downTime = System.currentTimeMillis()
+                        dragging = false
+                        true // 必须 consume 才能持续收到 MOVE/UP；长按与单击在本监听内自行判定
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (!dragging && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                            dragging = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        if (dragging && selectable) {
+                            v.translationX = (downTranslation + dx).coerceIn(-actionsWidth.toFloat(), 0f)
+                            true
+                        } else false
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (dragging && selectable) {
+                            // 吸附：过半展开，否则收起；同时只保留一项展开
+                            val expand = v.translationX < -actionsWidth / 2f
+                            swipedPath = if (expand) file.path else null
+                            adapter.notifyDataSetChanged()
+                            true
+                        } else {
+                            val longPress = System.currentTimeMillis() - downTime >= 500L
+                            if (longPress && selectable) {
+                                enterSelectionMode(file)
+                            } else if (!dragging) {
+                                onItemClicked(file)
+                            }
+                            false
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        false
+                    }
+                    else -> false
                 }
             }
             return view
         }
 
+        private fun onItemClicked(file: FtpRepo.RemoteFile) {
+            // 若该项正处于左滑展开状态，单击先收起，不触发选择/进入
+            if (swipedPath == file.path) {
+                swipedPath = null
+                adapter.notifyDataSetChanged()
+                return
+            }
+            when {
+                file.isDir -> loadDir(file.path)
+                isDownloadable(file) && selectionMode -> toggle(file)
+                isDownloadable(file) -> toast("长按文件进入选择模式")
+                else -> toast("返回上一级请点左上角「‹」按钮")
+            }
+        }
+
         private fun toggle(file: FtpRepo.RemoteFile) {
-            if (selected.containsKey(file.path)) selected.remove(file.path)
-            else selected[file.path] = file
+            if (selected.containsKey(file.path)) {
+                selected.remove(file.path)
+                if (selected.isEmpty()) exitSelectionMode()
+            } else selected[file.path] = file
             adapter.notifyDataSetChanged()
             updateDownloadButton()
         }
+    }
+
+    /** 左滑删除：先确认，再后台执行 DELE，成功后刷新当前目录 */
+    private fun confirmDelete(file: FtpRepo.RemoteFile) {
+        AlertDialog.Builder(this)
+            .setTitle("删除远程文件")
+            .setMessage("确定删除「${file.name}」？此操作不可撤销。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
+                tvDownloadStatus.text = "正在删除 ${file.name}…"
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val ok = try {
+                        FtpRepo.deleteFile(file.path)
+                    } catch (e: Exception) { false }
+                    withUi {
+                        toast(if (ok) "已删除 ${file.name}" else "删除失败：服务端不支持或文件被占用")
+                        loadDir(currentPath)
+                    }
+                }
+            }
+            .show()
     }
 
     private fun formatSize(bytes: Long): String = when {

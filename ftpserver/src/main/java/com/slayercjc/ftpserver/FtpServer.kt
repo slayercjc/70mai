@@ -168,6 +168,7 @@ class FtpServer(
                     writer.write(" REST STREAM\r\n")
                     writer.write(" PASV\r\n")
                     writer.write(" STOR\r\n")
+                    writer.write(" DELE\r\n")
                     writer.write(" EPSV\r\n")
                     writer.write("211 End\r\n")
                     writer.flush()
@@ -206,6 +207,7 @@ class FtpServer(
                 "LIST", "NLST" -> doList(cmd, arg)
                 "RETR" -> doRetrieve(arg)
                 "STOR" -> doStore(arg)
+                "DELE" -> deleteFile(arg)
                 "REST" -> {
                     restOffset = arg.toLongOrNull() ?: 0L
                     reply(350, "Restarting at $restOffset")
@@ -398,6 +400,25 @@ class FtpServer(
                 try { input?.close() } catch (_: Exception) {}
                 try { data?.close() } catch (_: Exception) {}
             }
+        }
+
+        // ---------- DELE（删除文件）----------
+        private fun deleteFile(arg: String) {
+            val f = resolve(arg)
+            if (f == null) {
+                reply(550, "Permission denied: path outside shared root")
+                return
+            }
+            if (!f.exists()) {
+                reply(550, "No such file")
+                return
+            }
+            if (f.isDirectory) {
+                reply(550, "Cannot delete a directory with DELE")
+                return
+            }
+            if (f.delete()) reply(250, "File deleted")
+            else reply(550, "Delete failed")
         }
 
         // ---------- STOR（上传，支持 REST 断点续传）----------

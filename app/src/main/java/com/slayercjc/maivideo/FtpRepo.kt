@@ -192,6 +192,23 @@ object FtpRepo {
     }
 
     /**
+     * 删除服务端文件（DELE）。返回 true 表示服务端确认 250。
+     * 连接被服务端断开时重连后重试一次，避免偶发失败。
+     */
+    @Synchronized
+    fun deleteFile(path: String): Boolean {
+        fun attempt(): Boolean = try {
+            requireClient().deleteFile(path)
+        } catch (e: Exception) {
+            false
+        }
+        if (attempt()) return true
+        disconnect()
+        try { requireClient() } catch (_: Exception) {}
+        return attempt()
+    }
+
+    /**
      * 连接后定位录像目录的真实 FTP 路径。
      * ES 的根目录是 /，路径为 /storage/sdcard1/DCIM/Camera；
      * 内置 FTP Server 的根目录是外部存储，路径为 /DCIM/Camera（同时已支持绝对路径别名）。

@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import android.widget.Toast
 
 /** 常驻后台服务：在指定端口提供 FTP，前台通知防杀。 */
 class FtpService : Service() {

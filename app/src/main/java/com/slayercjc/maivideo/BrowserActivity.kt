@@ -577,7 +577,7 @@ class BrowserActivity : AppCompatActivity() {
         private val actionsWidth = (142 * resources.displayMetrics.density).toInt()
         /** 吸附阈值：从 71dp 降到 28dp，滑一点即可展开 */
         private val snapThreshold = (28 * resources.displayMetrics.density).toInt()
-        /** 快速轻扫阈值：向左速度超过该值直接展开 */
+        /** 快速轻扫阈值：超过该速度直接按手势方向吸附 */
         private val flingVelocity = 260f
 
         override fun getCount(): Int = items.size
@@ -693,8 +693,16 @@ class BrowserActivity : AppCompatActivity() {
                         tracker?.recycle()
                         velocityTracker = null
                         if (dragging && selectable) {
-                            // 吸附：滑过 28dp 或快速左扫即展开；同时只保留一项展开
-                            val expand = v.translationX < -snapThreshold || vx < -flingVelocity
+                            // 双向对称吸附：以按下时的状态为基准判断本次手势意图
+                            // 收起态：左滑超过 28dp 或快速左扫 → 展开
+                            // 展开态：右滑超过 28dp 或快速右扫 → 收起
+                            val wasOpen = downTranslation <= -snapThreshold
+                            val delta = v.translationX - downTranslation
+                            val expand = if (wasOpen) {
+                                !(delta > snapThreshold || vx > flingVelocity)
+                            } else {
+                                delta < -snapThreshold || vx < -flingVelocity
+                            }
                             swipedPath = if (expand) file.path else null
                             adapter.notifyDataSetChanged()
                             true

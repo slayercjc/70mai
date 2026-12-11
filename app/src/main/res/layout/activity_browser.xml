@@ -154,9 +154,9 @@
         android:layout_marginTop="10dp"
         android:layout_weight="1"
         android:background="#FFFFFF"
-        android:divider="#FBE9E2"
-        android:dividerHeight="1dp"
-        android:listSelector="#1FE64A19"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:listSelector="@android:color/transparent"
         android:paddingLeft="8dp"
         android:paddingRight="8dp" />
 

@@ -572,8 +572,8 @@ class BrowserActivity : AppCompatActivity() {
     private inner class FileAdapter : BaseAdapter() {
         private val inflater = LayoutInflater.from(this@BrowserActivity)
         private val touchSlop = android.view.ViewConfiguration.get(this@BrowserActivity).scaledTouchSlop
-        /** 两个操作按钮各 72dp，共 144dp */
-        private val actionsWidth = (144 * resources.displayMetrics.density).toInt()
+        /** 胶囊按钮 132dp + 右侧 10dp 边距 */
+        private val actionsWidth = (142 * resources.displayMetrics.density).toInt()
 
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): FtpRepo.RemoteFile = items[position]
@@ -588,11 +588,14 @@ class BrowserActivity : AppCompatActivity() {
             val thumb = view.findViewById<ImageView>(R.id.iv_thumb)
             val name = view.findViewById<TextView>(R.id.tv_name)
             val meta = view.findViewById<TextView>(R.id.tv_meta)
+            val chevron = view.findViewById<TextView>(R.id.tv_chevron)
 
             val selectable = isDownloadable(file)
             // 复选框只在选择模式且该项可选时显示
             cb.visibility = if (selectionMode && selectable) View.VISIBLE else View.GONE
             cb.isChecked = selected.containsKey(file.path)
+            // 文件夹显示进入箭头；选择模式下收起，避免和复选框抢位置
+            chevron.visibility = if (file.isDir && !selectionMode) View.VISIBLE else View.GONE
             // 视频默认用 🎬 兜底；首帧加载成功会被真实缩略图覆盖
             icon.text = if (file.isParent) "⬆" else if (file.isDir) "📁" else if (file.isVideo) "🎬" else "📄"
             icon.visibility = View.VISIBLE
@@ -654,6 +657,8 @@ class BrowserActivity : AppCompatActivity() {
                         downTranslation = v.translationX
                         downTime = System.currentTimeMillis()
                         dragging = false
+                        // 主动进入 pressed 状态，否则 OnTouchListener 消费事件后背景 selector 不会亮起
+                        v.isPressed = true
                         true // 必须 consume 才能持续收到 MOVE/UP；长按与单击在本监听内自行判定
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -670,6 +675,7 @@ class BrowserActivity : AppCompatActivity() {
                     }
                     MotionEvent.ACTION_UP -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
+                        v.isPressed = false
                         if (dragging && selectable) {
                             // 吸附：过半展开，否则收起；同时只保留一项展开
                             val expand = v.translationX < -actionsWidth / 2f
@@ -688,6 +694,7 @@ class BrowserActivity : AppCompatActivity() {
                     }
                     MotionEvent.ACTION_CANCEL -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
+                        v.isPressed = false
                         false
                     }
                     else -> false

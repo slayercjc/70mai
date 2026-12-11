@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 按下：与按钮同一套淡橘反馈，列表项不再有常驻方框 -->
+    <!-- 按下：淡橘反馈 -->
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
             <solid android:color="#FFE0D0" />
             <corners android:radius="12dp" />
         </shape>
     </item>
-    <!-- 默认：透明，只靠根布局底部虚线分隔 -->
+    <!-- 默认必须不透明白底，否则会露出底层左滑按钮 -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@android:color/transparent" />
-            <corners android:radius="12dp" />
+            <solid android:color="#FFFFFF" />
         </shape>
     </item>
 </selector>

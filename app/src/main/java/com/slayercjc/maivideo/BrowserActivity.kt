@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -574,6 +575,10 @@ class BrowserActivity : AppCompatActivity() {
         private val touchSlop = android.view.ViewConfiguration.get(this@BrowserActivity).scaledTouchSlop
         /** 胶囊按钮 132dp + 右侧 10dp 边距 */
         private val actionsWidth = (142 * resources.displayMetrics.density).toInt()
+        /** 吸附阈值：从 71dp 降到 28dp，滑一点即可展开 */
+        private val snapThreshold = (28 * resources.displayMetrics.density).toInt()
+        /** 快速轻扫阈值：向左速度超过该值直接展开 */
+        private val flingVelocity = 260f
 
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): FtpRepo.RemoteFile = items[position]
@@ -649,6 +654,7 @@ class BrowserActivity : AppCompatActivity() {
             var downTranslation = 0f
             var downTime = 0L
             var dragging = false
+            var velocityTracker: VelocityTracker? = null
             front.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -657,11 +663,15 @@ class BrowserActivity : AppCompatActivity() {
                         downTranslation = v.translationX
                         downTime = System.currentTimeMillis()
                         dragging = false
+                        velocityTracker?.recycle()
+                        velocityTracker = VelocityTracker.obtain()
+                        velocityTracker?.addMovement(event)
                         // 主动进入 pressed 状态，否则 OnTouchListener 消费事件后背景 selector 不会亮起
                         v.isPressed = true
                         true // 必须 consume 才能持续收到 MOVE/UP；长按与单击在本监听内自行判定
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        velocityTracker?.addMovement(event)
                         val dx = event.x - downX
                         val dy = event.y - downY
                         if (!dragging && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
@@ -676,9 +686,15 @@ class BrowserActivity : AppCompatActivity() {
                     MotionEvent.ACTION_UP -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         v.isPressed = false
+                        val tracker = velocityTracker
+                        tracker?.addMovement(event)
+                        tracker?.computeCurrentVelocity(1000)
+                        val vx = tracker?.xVelocity ?: 0f
+                        tracker?.recycle()
+                        velocityTracker = null
                         if (dragging && selectable) {
-                            // 吸附：过半展开，否则收起；同时只保留一项展开
-                            val expand = v.translationX < -actionsWidth / 2f
+                            // 吸附：滑过 28dp 或快速左扫即展开；同时只保留一项展开
+                            val expand = v.translationX < -snapThreshold || vx < -flingVelocity
                             swipedPath = if (expand) file.path else null
                             adapter.notifyDataSetChanged()
                             true
@@ -695,6 +711,8 @@ class BrowserActivity : AppCompatActivity() {
                     MotionEvent.ACTION_CANCEL -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         v.isPressed = false
+                        velocityTracker?.recycle()
+                        velocityTracker = null
                         false
                     }
                     else -> false

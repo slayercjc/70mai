@@ -688,14 +688,15 @@ class BrowserActivity : AppCompatActivity() {
                         v.isPressed = true
                         // 按住 500ms 立即进入选择模式，无需等松手
                         if (selectable) {
-                            longPressRunnable = Runnable {
+                            val r = Runnable {
                                 if (!dragging) {
                                     longPressFired = true
                                     v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                                     enterSelectionMode(file)
                                 }
                             }
-                            longPressHandler.postDelayed(longPressRunnable, 500L)
+                            longPressRunnable = r
+                            longPressHandler.postDelayed(r, 500L)
                         }
                         true // 必须 consume 才能持续收到 MOVE/UP
                     }

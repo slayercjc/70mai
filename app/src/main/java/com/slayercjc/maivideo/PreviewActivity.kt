@@ -9,20 +9,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.FrameLayout
+import android.widget.MediaController
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -35,12 +32,17 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * 视频预览：先把远程视频缓冲到应用私有缓存，再用 ExoPlayer 播放本地文件。
+ * 视频预览：先把远程视频缓冲到应用私有缓存，再用 VideoView(MediaPlayer) 播放本地文件。
  *
  * 为什么不直接把 FTP 流交给播放器：
  *  - 老版 FTP 服务端常只允许一个连接，播放器长时间占用会导致列表缩略图/删除全部失败；
  *  - 本地文件天然支持拖动进度、暂停恢复，体验更稳定；
  *  - 缓存命中后二次打开秒开，不消耗流量。
+ *
+ * 为什么用 VideoView 而不是 Media3 ExoPlayer：
+ *  - 后视镜录像转封装后的 MP4 缺少可被 Media3 Timeline/SeekMap 识别的同步信息，
+ *    ExoPlayer 的 seekTo 会静默失效（进度条能拖但画面不动）；
+ *  - MediaPlayer 对本地文件按毫秒直接 seek，不依赖 Timeline，兼容性更稳。
  */
 class PreviewActivity : AppCompatActivity() {
 
@@ -50,7 +52,7 @@ class PreviewActivity : AppCompatActivity() {
         const val EXTRA_SIZE = "size"
     }
 
-    private lateinit var playerView: PlayerView
+    private lateinit var playerView: VideoView
     private lateinit var loadingLayer: FrameLayout
     private lateinit var errorLayer: FrameLayout
     private lateinit var tvLoading: TextView
@@ -65,25 +67,18 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: ImageButton
     private lateinit var btnFullscreen: ImageButton
 
-    private var player: ExoPlayer? = null
     private var bufferJob: Job? = null
     private var cancelled = false
 
-    // 进度轮询：绕开 Media3 默认控制器的 duration 依赖
+    // 进度轮询
     private val uiHandler = Handler(Looper.getMainLooper())
     private var progressRunnable: Runnable? = null
     private var seekingByUser = false
 
-    /**
-     * 拖动时真正要跳转的目标位置（毫秒）。
-     *
-     * 背景：Media3 的 seekTo() 依赖播放器自己的 timeline 时长。
-     * 当时长是 TIME_UNSET（TS 无固定索引、或刚 prepare 尚未 READY）时，
-     * 直接 seekTo(探测时长对应的毫秒) 会被 clamp 到 0，表现为「一松手弹回 00:00」。
-     * 这里把目标暂存，等 STATE_READY 拿到播放器真实时长后按比例换算再跳。
-     */
-    private var pendingSeekRatio = -1f
-    private var seekSettleUntilMs = 0L
+    // 播放器就绪后才能 seek；未就绪时记录待跳转位置，onPrepared 后兑现
+    private var videoReady = false
+    private var pendingSeekMs = -1L
+    private var totalDurationMs = 0L
 
     private val cfg by lazy { FtpRepo.loadConfig(this) }
     private lateinit var remotePath: String
@@ -130,23 +125,27 @@ class PreviewActivity : AppCompatActivity() {
 
     /** 自定义控制器：播放/暂停、拖动进度、时间显示、全屏、点击画面切换显隐 */
     private fun setupControls() {
+        // 禁用 VideoView 自带控制器，完全用下方自定义栏
+        playerView.setMediaController(null)
+
         btnPlayPause.setOnClickListener {
-            val p = player ?: return@setOnClickListener
-            if (p.isPlaying) p.pause() else p.play()
+            if (!videoReady) return@setOnClickListener
+            if (playerView.isPlaying) playerView.pause() else playerView.start()
         }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) tvCurrent.text = formatTime(progress.toLong())
             }
+
             override fun onStartTrackingTouch(sb: SeekBar?) {
                 seekingByUser = true
             }
+
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 seekingByUser = false
-                val max = (sb?.max ?: 1).coerceAtLeast(1)
-                val ratio = (sb?.progress ?: 0).toFloat() / max
-                requestSeek(ratio)
+                // SeekBar 的进度单位就是毫秒，max = 视频总时长毫秒，直接 seek
+                requestSeek((sb?.progress ?: 0).toLong())
             }
         })
 
@@ -168,28 +167,17 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * 按比例跳转。SeekBar 的 max 来自探测时长，可能和播放器 timeline 时长不一致，
-     * 因此必须用 ratio 换算，而不是把 progress 当毫秒直接 seekTo。
+     * 按毫秒跳转。VideoView.seekTo(int) 直接传给 MediaPlayer，不依赖 Timeline。
+     * 播放器未就绪时暂存，onPrepared 后兑现。
      */
-    private fun requestSeek(ratio: Float) {
-        val p = player
-        val r = ratio.coerceIn(0f, 1f)
-        // 冻结轮询 800ms：seekTo 是异步的，期间 currentPosition 还是旧值，
-        // 若不冻结，UI 会在 250ms 内被刷回拖动前的位置（看起来像没跳）。
-        seekSettleUntilMs = SystemClock.elapsedRealtime() + 800L
-        tvCurrent.text = formatTime((r * seekBar.max).toLong())
-
-        if (p == null) {
-            pendingSeekRatio = r
-            return
-        }
-        val duration = p.duration
-        if (duration > 0L && duration != Long.MIN_VALUE + 1L) {
-            pendingSeekRatio = -1f
-            p.seekTo((r * duration).toLong().coerceIn(0L, duration))
+    private fun requestSeek(targetMs: Long) {
+        val max = totalDurationMs.coerceAtLeast(seekBar.max.toLong())
+        val target = targetMs.coerceIn(0L, max)
+        tvCurrent.text = formatTime(target)
+        if (videoReady) {
+            playerView.seekTo(target.toInt())
         } else {
-            // 时长未知：先存比例，等 STATE_READY 时再按真实时长跳转
-            pendingSeekRatio = r
+            pendingSeekMs = target
         }
     }
 
@@ -198,13 +186,12 @@ class PreviewActivity : AppCompatActivity() {
         stopProgressLoop()
         val r = object : Runnable {
             override fun run() {
-                val p = player
-                if (p != null && !seekingByUser &&
-                    SystemClock.elapsedRealtime() >= seekSettleUntilMs
-                ) {
-                    val pos = p.currentPosition.coerceIn(0L, seekBar.max.toLong())
-                    seekBar.progress = pos.toInt()
-                    tvCurrent.text = formatTime(pos)
+                if (videoReady && !seekingByUser) {
+                    val pos = playerView.currentPosition.toLong()
+                    if (pos >= 0) {
+                        seekBar.progress = pos.toInt().coerceIn(0, seekBar.max)
+                        tvCurrent.text = formatTime(pos)
+                    }
                 }
                 uiHandler.postDelayed(this, 250L)
             }
@@ -225,11 +212,12 @@ class PreviewActivity : AppCompatActivity() {
         return "%02d:%02d".format(m, s)
     }
 
-    /** 缓存 key：host + port + 路径 + 大小，避免同名文件串缓存 */
+    /** 缓存 key：host+port+path+size 的 MD5，避免同名文件串缓存 */
     private fun cacheKey(): String {
-        val raw = "${cfg.host}:${cfg.port}|$remotePath|$remoteSize"
-        val md5 = MessageDigest.getInstance("MD5").digest(raw.toByteArray())
-        return md5.joinToString("") { "%02x".format(it) }
+        val raw = "${cfg.host}|${cfg.port}|${remotePath}|${remoteSize}"
+        return MessageDigest.getInstance("MD5")
+            .digest(raw.toByteArray())
+            .joinToString("") { "%02x".format(it) }
     }
 
     private fun cacheFile(): File {
@@ -239,7 +227,7 @@ class PreviewActivity : AppCompatActivity() {
         return File(dir, "${cacheKey()}.$ext")
     }
 
-    /** TS/TSV 等流格式没有 moov 索引，播放器无法拖动进度；转封装成 MP4 后可正常 seek */
+    /** TS/TSV 等流格式没有 moov 索引，播放器无法拖动进度；转封装成 MP4 后 MediaPlayer 可 seek */
     private fun isStreamFormat(name: String): Boolean =
         name.substringAfterLast('.').lowercase() in setOf("ts", "tsv", "m2ts", "mts")
 
@@ -251,13 +239,12 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * 读取媒体真实时长（微秒）。
-     * TS 分片没有 moov，MediaMetadataRetriever 常常读不到，但逐 sample 扫一遍时间戳可以拿到。
-     * 用它给 ExoPlayer 注入 duration，进度条才会启用 seek。
+     * 读取媒体真实时长（毫秒）。
+     * MP4 用 MediaMetadataRetriever 快读；TS 无 moov，用 MediaExtractor 扫时间戳兜底。
+     * 仅用于转封装产物校验，播放时长以 MediaPlayer.getDuration() 为准。
      */
     private fun probeDurationMs(file: File): Long {
         if (!file.exists() || file.length() <= 0L) return 0L
-        // MP4 有 moov 索引，MediaMetadataRetriever 可秒读时长
         if (file.name.endsWith(".mp4", ignoreCase = true)) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
@@ -271,7 +258,6 @@ class PreviewActivity : AppCompatActivity() {
                 try { retriever.release() } catch (_: Exception) {}
             }
         }
-        // TS 等流格式没有 moov，扫描所有 sample 时间戳取最大值
         val ex = MediaExtractor()
         try {
             ex.setDataSource(file.absolutePath)
@@ -295,15 +281,11 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * 无损转封装：TS -> MP4，只换容器不重新编码，速度取决于存储吞吐。
-     * 用 MediaExtractor + MediaMuxer（系统 API，无额外依赖）。
-     *
-     * 的稳定性处理：
-     *  - 逐轨 addTrack：MediaMuxer 不支持的轨（如 MP3/AC3 音频）跳过，不让整个转换失败；
-     *  - 时间戳强制单调递增：TS 的时间戳常有抖动/回退，MediaMuxer 严格要求递增；
-     *  - 产物时长校验：转换后读不出时长视为失败，避免缓存里留下不能拖的坏 MP4。
-     *
-     * 成功返回 true；任何异常返回 false，调用方回退直接播放原 TS。
+     * 无损转封装：TS -> MP4，只换容器不重新编码。
+     *  - 逐轨 addTrack：不支持的轨（如 MP3/AC3 音频）跳过，不让整个转换失败；
+     *  - PTS 减 basePts 避免开头黑屏，并强制单调递增；
+     *  - 保留 BUFFER_FLAG_KEY_FRAME 标志，MediaPlayer 才能建立关键帧索引用于 seek；
+     *  - 产物时长校验：读不出时长视为失败，不留坏 MP4 进缓存。
      */
     private fun remuxToMp4(src: File, dst: File, onProgress: (Int) -> Unit): Boolean {
         val extractor = MediaExtractor()
@@ -312,7 +294,7 @@ class PreviewActivity : AppCompatActivity() {
             extractor.setDataSource(src.absolutePath)
             val keyMime = android.media.MediaFormat.KEY_MIME
 
-            // 选中所有音视频轨，求最小时间戳（TS 的 PTS 通常不从 0 开始）
+            // 求最小 PTS（TS 的 PTS 通常不从 0 开始）
             var basePts = Long.MAX_VALUE
             for (i in 0 until extractor.trackCount) {
                 val mime = extractor.getTrackFormat(i).getString(keyMime) ?: ""
@@ -329,7 +311,6 @@ class PreviewActivity : AppCompatActivity() {
             if (dst.exists()) dst.delete()
             muxer = MediaMuxer(dst.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-            // 逐轨 addTrack，跳过 MediaMuxer 不支持的轨；记录 src轨 -> muxer轨 映射
             val srcToDst = HashMap<Int, Int>()
             val lastPts = HashMap<Int, Long>()
             for (i in 0 until extractor.trackCount) {
@@ -363,11 +344,12 @@ class PreviewActivity : AppCompatActivity() {
                 val size = extractor.readSampleData(buffer, 0)
                 if (size < 0) break
                 var pts = (extractor.sampleTime - basePts).coerceAtLeast(0L)
-                // 强制单调递增，避免 writeSampleData 因时间戳回退抛异常
                 val prev = lastPts[dstTrack] ?: -1L
                 if (pts <= prev) pts = prev + 1L
                 lastPts[dstTrack] = pts
-                info.set(0, size, pts, extractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                // 保留关键帧标志，MediaPlayer 才能建立 seek 索引
+                val flags = extractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME
+                info.set(0, size, pts, flags)
                 muxer.writeSampleData(dstTrack, buffer, info)
                 written += size
                 extractor.advance()
@@ -379,7 +361,6 @@ class PreviewActivity : AppCompatActivity() {
             }
             muxer.stop()
 
-            // 产物必须能读出时长，否则视为失败，不让坏 MP4 进缓存
             if (probeDurationMs(dst) <= 0L) {
                 if (dst.exists()) dst.delete()
                 return false
@@ -404,7 +385,6 @@ class PreviewActivity : AppCompatActivity() {
         val src = cacheFile()
         val mp4 = remuxedFile()
         val needRemux = isStreamFormat(src.name)
-        // 命中缓存：TS 优先播已转好的 MP4；其他格式按大小校验后直接播
         val hitMp4 = needRemux && mp4.exists() && mp4.length() > 0
         val hitSrc = src.exists() && src.length() > 0 &&
             (remoteSize <= 0 || src.length() == remoteSize)
@@ -416,7 +396,6 @@ class PreviewActivity : AppCompatActivity() {
         bufferJob?.cancel()
         bufferJob = lifecycleScope.launch(Dispatchers.IO) {
             try {
-                // 确保连接可用
                 try { FtpRepo.connect(cfg) } catch (_: Exception) {}
                 val out = BufferedOutputStream(FileOutputStream(src))
                 var lastPct = -1
@@ -443,7 +422,6 @@ class PreviewActivity : AppCompatActivity() {
                 )
                 if (cancelled || src.length() <= 0L) return@launch
 
-                // 流格式转封装：让进度条可拖动；失败则回退播放原文件（仍会注入时长）
                 val toPlay: File = if (needRemux) {
                     withContext(Dispatchers.Main) {
                         tvLoading.text = "正在转换格式…"
@@ -454,7 +432,6 @@ class PreviewActivity : AppCompatActivity() {
                             tvLoading.text = "正在转换格式… $pct%"
                         }
                     }
-                    // 转换成功后删掉原 TS，避免缓存占两份空间
                     if (ok && mp4.length() > 0) {
                         try { src.delete() } catch (_: Exception) {}
                         mp4
@@ -479,9 +456,8 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * 播放本地文件。
-     * 用 probeDurationMs 扫描真实时长驱动自定义 SeekBar，完全绕开 Media3 默认控制器
-     * 在 duration=UNSET 时禁用进度条的限制；拖动直接 seekTo，MP4/TS 均可跳转。
+     * 播放本地文件。VideoView(MediaPlayer) 直接对本地文件按毫秒 seek，
+     * 时长用 getDuration()，不依赖 Media3 Timeline，根治「能拖条但不前进」。
      */
     private fun playLocal(file: File) {
         loadingLayer.visibility = View.GONE
@@ -489,64 +465,53 @@ class PreviewActivity : AppCompatActivity() {
         controlBar.visibility = View.VISIBLE
         findViewById<View>(R.id.top_bar).visibility = View.VISIBLE
 
-        player?.release()
         stopProgressLoop()
-        pendingSeekRatio = -1f
-        seekSettleUntilMs = 0L
-        val p = ExoPlayer.Builder(this).build()
-        player = p
-        playerView.player = p
+        videoReady = false
+        pendingSeekMs = -1L
+        totalDurationMs = 0L
+        seekBar.progress = 0
+        tvCurrent.text = "00:00"
 
-        // 时长探测放 IO 线程，避免大文件扫描卡界面
-        lifecycleScope.launch(Dispatchers.IO) {
-            val durationMs = probeDurationMs(file)
-            withContext(Dispatchers.Main) {
-                if (cancelled || isDestroyed) return@withContext
-                if (durationMs > 0L) {
-                    seekBar.max = durationMs.toInt()
-                    tvDuration.text = formatTime(durationMs)
+        playerView.setOnPreparedListener { mp ->
+            videoReady = true
+            totalDurationMs = mp.duration.toLong().coerceAtLeast(0L)
+            if (totalDurationMs > 0L) {
+                seekBar.max = totalDurationMs.toInt()
+                tvDuration.text = formatTime(totalDurationMs)
+            } else {
+                // 时长读不到时用探测值兜底，至少允许粗略拖动
+                val probe = probeDurationMs(file)
+                if (probe > 0L) {
+                    totalDurationMs = probe
+                    seekBar.max = probe.toInt()
+                    tvDuration.text = formatTime(probe)
                 } else {
-                    // 时长读不到时给个占位，仍允许拖动做粗略跳转
                     seekBar.max = 100
                     tvDuration.text = "--:--"
                 }
-                seekBar.progress = 0
-                tvCurrent.text = "00:00"
-                startProgressLoop()
             }
+            // 兑现缓冲期间暂存的跳转
+            val pending = pendingSeekMs
+            if (pending >= 0L) {
+                pendingSeekMs = -1L
+                playerView.seekTo(pending.coerceIn(0L, totalDurationMs).toInt())
+            }
+            mp.start()
+            btnPlayPause.setImageResource(R.drawable.ic_pause)
+            startProgressLoop()
         }
 
-        p.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                btnPlayPause.setImageResource(
-                    if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-                )
-            }
+        playerView.setOnCompletionListener {
+            btnPlayPause.setImageResource(R.drawable.ic_play)
+        }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState != Player.STATE_READY) return
-                // 播放器时长就绪后，用真实时长同步上限，避免探测时长与 timeline 不一致
-                val d = p.duration
-                if (d > 0L && d != Long.MIN_VALUE + 1L) {
-                    seekBar.max = d.toInt()
-                    tvDuration.text = formatTime(d)
-                }
-                // 兑现拖动时暂存的跳转
-                val ratio = pendingSeekRatio
-                if (ratio >= 0f) {
-                    pendingSeekRatio = -1f
-                    seekSettleUntilMs = SystemClock.elapsedRealtime() + 800L
-                    val known = d > 0L && d != Long.MIN_VALUE + 1L
-                    val target = if (known) (ratio * d).toLong()
-                                 else (ratio * seekBar.max).toLong()
-                    val upper = if (known) d else seekBar.max.toLong()
-                    p.seekTo(target.coerceIn(0L, upper))
-                }
-            }
-        })
-        p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-        p.prepare()
-        p.playWhenReady = true
+        playerView.setOnErrorListener { _, what, extra ->
+            showError("播放器错误($what/$extra)")
+            true
+        }
+
+        playerView.setVideoURI(Uri.fromFile(file))
+        playerView.requestFocus()
 
         val optimized = file.name.endsWith(".mp4", ignoreCase = true)
         Toast.makeText(
@@ -580,8 +545,7 @@ class PreviewActivity : AppCompatActivity() {
         cancelled = true
         bufferJob?.cancel()
         stopProgressLoop()
-        player?.release()
-        player = null
+        playerView.stopPlayback()
         super.onDestroy()
     }
 }

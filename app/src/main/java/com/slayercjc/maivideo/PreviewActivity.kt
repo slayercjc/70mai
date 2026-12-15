@@ -53,6 +53,7 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var tvTitle: TextView
     private var player: ExoPlayer? = null
     private var bufferJob: Job? = null
+    private var probeJob: Job? = null
     private var cancelled = false
 
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -115,8 +116,43 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
+     * 读取媒体真实时长（微秒）。
+     * TS 分片没有 moov，MediaMetadataRetriever 常常读不到，但逐 sample 扫一遍时间戳可以拿到。
+     * 用它给 ExoPlayer 注入 duration，进度条才会启用 seek。
+     */
+    private fun probeDurationMs(file: File): Long {
+        if (!file.exists() || file.length() <= 0L) return 0L
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(file.absolutePath)
+            val keyMime = android.media.MediaFormat.KEY_MIME
+            for (i in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(i).getString(keyMime) ?: ""
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) ex.selectTrack(i)
+            }
+            var maxUs = 0L
+            while (ex.sampleTrackIndex >= 0) {
+                val t = ex.sampleTime
+                if (t > maxUs) maxUs = t
+                ex.advance()
+            }
+            return maxUs / 1000L
+        } catch (e: Exception) {
+            return 0L
+        } finally {
+            ex.release()
+        }
+    }
+
+    /**
      * 无损转封装：TS -> MP4，只换容器不重新编码，速度取决于存储吞吐。
      * 用 MediaExtractor + MediaMuxer（系统 API，无额外依赖）。
+     *
+     * 的稳定性处理：
+     *  - 逐轨 addTrack：MediaMuxer 不支持的轨（如 MP3/AC3 音频）跳过，不让整个转换失败；
+     *  - 时间戳强制单调递增：TS 的时间戳常有抖动/回退，MediaMuxer 严格要求递增；
+     *  - 产物时长校验：转换后读不出时长视为失败，避免缓存里留下不能拖的坏 MP4。
+     *
      * 成功返回 true；任何异常返回 false，调用方回退直接播放原 TS。
      */
     private fun remuxToMp4(src: File, dst: File, onProgress: (Int) -> Unit): Boolean {
@@ -124,25 +160,15 @@ class PreviewActivity : AppCompatActivity() {
         var muxer: MediaMuxer? = null
         try {
             extractor.setDataSource(src.absolutePath)
-            val fmt = android.media.MediaFormat.KEY_MIME
-            // 只保留系统 MP4 封装器支持的视频/音频轨；不支持的轨会被跳过
-            val srcToDst = HashMap<Int, Int>()
-            val formats = ArrayList<android.media.MediaFormat>()
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(fmt) ?: continue
-                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    extractor.selectTrack(i)
-                    srcToDst[i] = formats.size
-                    formats.add(format)
-                }
-            }
-            if (formats.isEmpty()) return false
+            val keyMime = android.media.MediaFormat.KEY_MIME
 
-            // 求最小时间戳：TS 的 PTS 通常不从 0 开始，直接写入会导致 MP4 开头黑屏/时长偏长
+            // 选中所有音视频轨，求最小时间戳（TS 的 PTS 通常不从 0 开始）
             var basePts = Long.MAX_VALUE
-            while (true) {
-                if (extractor.sampleTrackIndex < 0) break
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(keyMime) ?: ""
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) extractor.selectTrack(i)
+            }
+            while (extractor.sampleTrackIndex >= 0) {
                 val pts = extractor.sampleTime
                 if (pts >= 0 && pts < basePts) basePts = pts
                 extractor.advance()
@@ -152,7 +178,23 @@ class PreviewActivity : AppCompatActivity() {
 
             if (dst.exists()) dst.delete()
             muxer = MediaMuxer(dst.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            for (f in formats) muxer.addTrack(f)
+
+            // 逐轨 addTrack，跳过 MediaMuxer 不支持的轨；记录 src轨 -> muxer轨 映射
+            val srcToDst = HashMap<Int, Int>()
+            val lastPts = HashMap<Int, Long>()
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(keyMime) ?: continue
+                if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
+                try {
+                    val dstIdx = muxer.addTrack(format)
+                    srcToDst[i] = dstIdx
+                    lastPts[dstIdx] = -1L
+                } catch (e: Exception) {
+                    try { extractor.unselectTrack(i) } catch (_: Exception) {}
+                }
+            }
+            if (srcToDst.isEmpty()) return false
             muxer.start()
 
             val buffer: ByteBuffer = ByteBuffer.allocateDirect(512 * 1024)
@@ -160,9 +202,8 @@ class PreviewActivity : AppCompatActivity() {
             val total = src.length().coerceAtLeast(1L)
             var lastPct = -1
             var written = 0L
-            while (true) {
+            while (extractor.sampleTrackIndex >= 0) {
                 val srcTrack = extractor.sampleTrackIndex
-                if (srcTrack < 0) break
                 val dstTrack = srcToDst[srcTrack]
                 if (dstTrack == null) {
                     extractor.advance()
@@ -171,8 +212,12 @@ class PreviewActivity : AppCompatActivity() {
                 buffer.clear()
                 val size = extractor.readSampleData(buffer, 0)
                 if (size < 0) break
-                val pts = (extractor.sampleTime - basePts).coerceAtLeast(0L)
-                info.set(0, size, pts, extractor.sampleFlags)
+                var pts = (extractor.sampleTime - basePts).coerceAtLeast(0L)
+                // 强制单调递增，避免 writeSampleData 因时间戳回退抛异常
+                val prev = lastPts[dstTrack] ?: -1L
+                if (pts <= prev) pts = prev + 1L
+                lastPts[dstTrack] = pts
+                info.set(0, size, pts, extractor.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
                 muxer.writeSampleData(dstTrack, buffer, info)
                 written += size
                 extractor.advance()
@@ -183,6 +228,12 @@ class PreviewActivity : AppCompatActivity() {
                 }
             }
             muxer.stop()
+
+            // 产物必须能读出时长，否则视为失败，不让坏 MP4 进缓存
+            if (probeDurationMs(dst) <= 0L) {
+                if (dst.exists()) dst.delete()
+                return false
+            }
             return dst.length() > 0
         } catch (e: Exception) {
             if (dst.exists()) dst.delete()
@@ -242,7 +293,7 @@ class PreviewActivity : AppCompatActivity() {
                 )
                 if (cancelled || src.length() <= 0L) return@launch
 
-                // 流格式转封装：让进度条可拖动；失败则回退直接播放原文件
+                // 流格式转封装：让进度条可拖动；失败则回退播放原文件（仍会注入时长）
                 val toPlay: File = if (needRemux) {
                     withContext(Dispatchers.Main) {
                         tvLoading.text = "正在转换格式…"
@@ -277,15 +328,36 @@ class PreviewActivity : AppCompatActivity() {
         tvError.text = "⚠ 播放失败：$msg"
     }
 
+    /**
+     * 播放本地文件。关键：先异步读出真实时长并注入 MediaItem。
+     * TS 没有 moov，ExoPlayer 默认 duration=TIME_UNSET，进度条会被禁用；
+     * 注入 duration 后 seek bar 启用，且 TsExtractor 本身支持 seekTo，拖动即可跳转。
+     * 探测放在 IO 线程，避免大文件遍历时间戳时卡住界面。
+     */
     private fun playLocal(file: File) {
-        loadingLayer.visibility = View.GONE
         errorLayer.visibility = View.GONE
+        loadingLayer.visibility = View.VISIBLE
+        tvLoading.text = "正在准备播放…"
+        tvLoadingSub.text = "即将可以拖动进度"
         player?.release()
-        player = ExoPlayer.Builder(this).build().also { p ->
-            playerView.player = p
-            p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-            p.prepare()
-            p.playWhenReady = true
+        player = null
+        probeJob?.cancel()
+        probeJob = lifecycleScope.launch(Dispatchers.IO) {
+            val durationMs = probeDurationMs(file)
+            withContext(Dispatchers.Main) {
+                if (cancelled || isDestroyed) return@withContext
+                val p = ExoPlayer.Builder(this@PreviewActivity).build()
+                player = p
+                playerView.player = p
+                val builder = MediaItem.Builder().setUri(Uri.fromFile(file))
+                if (durationMs > 0L) builder.setDurationMs(durationMs)
+                p.setMediaItem(builder.build())
+                p.prepare()
+                p.playWhenReady = true
+                loadingLayer.visibility = View.GONE
+                val mode = if (file.name.endsWith(".mp4", ignoreCase = true)) "已优化，可拖动进度" else "原格式播放（进度可能不准）"
+                Toast.makeText(this@PreviewActivity, mode, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -312,6 +384,7 @@ class PreviewActivity : AppCompatActivity() {
     override fun onDestroy() {
         cancelled = true
         bufferJob?.cancel()
+        probeJob?.cancel()
         player?.release()
         player = null
         super.onDestroy()

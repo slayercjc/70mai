@@ -309,10 +309,19 @@ object FtpRepo {
                 isVideo = video
             )
         }
-        // 目录在前，视频在后，各自按名称排
+        // 目录在前（目录间仍按名称升序，方便找文件夹）；文件在后按时间降序——最新在前，
+        // 与「搜视频」结果保持一致。时间相同或服务端不返回时间时，按名称降序兜底
+        // （录像文件名一般带时间，降序即最新在前）。
         return result.sortedWith(
             compareByDescending<RemoteFile> { it.isDir }
-                .thenBy { it.name.lowercase() }
+                .then(Comparator { a, b ->
+                    if (a.isDir) {
+                        a.name.lowercase().compareTo(b.name.lowercase())
+                    } else {
+                        val byTime = b.timestamp.compareTo(a.timestamp)
+                        if (byTime != 0) byTime else b.name.lowercase().compareTo(a.name.lowercase())
+                    }
+                })
         )
     }
 

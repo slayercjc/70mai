@@ -47,6 +47,9 @@ class BrowserActivity : AppCompatActivity() {
     /** 选择模式：长按文件/视频后开启，此时才显示复选框与全选按钮 */
     private var selectionMode = false
     private lateinit var btnSelectAll: Button
+    private lateinit var rowNormalActions: View
+    private lateinit var rowSelectionActions: View
+    private val longPressHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /** 当前左滑展开的项（path），保证同时只有一项露出操作按钮 */
     private var swipedPath: String? = null
 
@@ -82,8 +85,7 @@ class BrowserActivity : AppCompatActivity() {
                 // 完成或连接失败：关弹窗、恢复按钮
                 dismissDownloadDialog()
                 isDownloading = false
-                btnDownload.isEnabled = true
-                btnDownload.text = "下载选中 (${selected.size})"
+                updateDownloadButton()
             } else if (isDownloading) {
                 updateDownloadDialog(done, total, name, percent, bytes, totalBytes)
             }
@@ -137,7 +139,8 @@ class BrowserActivity : AppCompatActivity() {
         tvDownloadStatus = findViewById(R.id.tv_download_status)
         btnDownload = findViewById(R.id.btn_download)
         btnSelectAll = findViewById(R.id.btn_select_all)
-        btnSelectAll.visibility = View.GONE // 默认不显示，长按进入选择模式后出现
+        rowNormalActions = findViewById(R.id.row_normal_actions)
+        rowSelectionActions = findViewById(R.id.row_selection_actions)
         adapter = FileAdapter()
         listView.adapter = adapter
         // C: 滚动中暂停缩略图请求，停下后只加载当前可见项，避免快速划过触发几十次取流
@@ -185,6 +188,8 @@ class BrowserActivity : AppCompatActivity() {
         }
         btnDownload.setOnClickListener { startDownload() }
         findViewById<View>(R.id.btn_upload).setOnClickListener { pickFilesToUpload() }
+        findViewById<View>(R.id.btn_cancel_selection).setOnClickListener { exitSelectionMode() }
+        findViewById<View>(R.id.btn_delete_selected).setOnClickListener { confirmDeleteSelected() }
     }
 
     /** 调用系统文件选择器，选中的文件上传到当前目录 */
@@ -441,8 +446,7 @@ class BrowserActivity : AppCompatActivity() {
         startService(intent)
         dismissDownloadDialog()
         isDownloading = false
-        btnDownload.isEnabled = true
-        btnDownload.text = "下载选中 (${selected.size})"
+        updateDownloadButton()
         tvDownloadStatus.text = "下载已取消（已下完的文件保留，当前文件丢弃可续传）"
     }
 
@@ -530,7 +534,10 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun updateDownloadButton() {
-        if (!isDownloading) btnDownload.text = "下载选中 (${selected.size})"
+        if (isDownloading) return
+        val n = selected.size
+        btnDownload.isEnabled = n > 0
+        btnDownload.text = if (n > 0) "下载选中 ($n)" else "选择文件后下载"
     }
 
     private fun parentOf(path: String): String {
@@ -543,25 +550,29 @@ class BrowserActivity : AppCompatActivity() {
     private fun isDownloadable(file: FtpRepo.RemoteFile): Boolean =
         !file.isDir && !file.isParent && file.path != ".."
 
-    /** 长按文件/视频进入选择模式：此时才显示复选框与全选按钮 */
+    /** 长按文件/视频进入选择模式：此时才显示复选框与批量操作栏 */
     private fun enterSelectionMode(file: FtpRepo.RemoteFile) {
         if (!isDownloadable(file)) return
         if (!selectionMode) {
             selectionMode = true
-            btnSelectAll.visibility = View.VISIBLE
-            tvDownloadStatus.text = "选择模式：点文件勾选，点「全选」批量选择"
+            rowNormalActions.visibility = View.GONE
+            rowSelectionActions.visibility = View.VISIBLE
+            findViewById<View>(R.id.btn_delete_selected).visibility = View.VISIBLE
+            tvDownloadStatus.text = "选择模式：点文件勾选，可批量下载或删除"
         }
         selected[file.path] = file
         adapter.notifyDataSetChanged()
         updateDownloadButton()
     }
 
-    /** 退出选择模式：清空勾选、隐藏复选框与全选按钮 */
+    /** 退出选择模式：清空勾选、恢复普通操作栏 */
     private fun exitSelectionMode(notify: Boolean = true) {
         selectionMode = false
         selected.clear()
         swipedPath = null
-        btnSelectAll.visibility = View.GONE
+        rowNormalActions.visibility = View.VISIBLE
+        rowSelectionActions.visibility = View.GONE
+        findViewById<View>(R.id.btn_delete_selected).visibility = View.GONE
         if (notify) adapter.notifyDataSetChanged()
         updateDownloadButton()
     }
@@ -648,32 +659,53 @@ class BrowserActivity : AppCompatActivity() {
                 confirmDelete(file)
             }
 
-            // 触摸：左滑展开 / 单击 / 长按
+            // 触摸：左滑展开 / 单击 / 长按即时触发
             var downX = 0f
             var downY = 0f
             var downTranslation = 0f
-            var downTime = 0L
             var dragging = false
+            var longPressFired = false
+            var longPressRunnable: Runnable? = null
             var velocityTracker: VelocityTracker? = null
+
+            fun cancelLongPress() {
+                longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+                longPressRunnable = null
+            }
+
             front.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.x
                         downY = event.y
                         downTranslation = v.translationX
-                        downTime = System.currentTimeMillis()
                         dragging = false
+                        longPressFired = false
                         velocityTracker?.recycle()
                         velocityTracker = VelocityTracker.obtain()
                         velocityTracker?.addMovement(event)
-                        // 主动进入 pressed 状态，否则 OnTouchListener 消费事件后背景 selector 不会亮起
                         v.isPressed = true
-                        true // 必须 consume 才能持续收到 MOVE/UP；长按与单击在本监听内自行判定
+                        // 按住 500ms 立即进入选择模式，无需等松手
+                        if (selectable) {
+                            longPressRunnable = Runnable {
+                                if (!dragging) {
+                                    longPressFired = true
+                                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    enterSelectionMode(file)
+                                }
+                            }
+                            longPressHandler.postDelayed(longPressRunnable, 500L)
+                        }
+                        true // 必须 consume 才能持续收到 MOVE/UP
                     }
                     MotionEvent.ACTION_MOVE -> {
                         velocityTracker?.addMovement(event)
                         val dx = event.x - downX
                         val dy = event.y - downY
+                        // 一旦发生横向滑动或明显纵向移动，取消长按（避免滚动/左滑误触发选择）
+                        if (kotlin.math.abs(dx) > touchSlop || kotlin.math.abs(dy) > touchSlop) {
+                            cancelLongPress()
+                        }
                         if (!dragging && kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
                             dragging = true
                             v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -684,6 +716,7 @@ class BrowserActivity : AppCompatActivity() {
                         } else false
                     }
                     MotionEvent.ACTION_UP -> {
+                        cancelLongPress()
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         v.isPressed = false
                         val tracker = velocityTracker
@@ -692,7 +725,10 @@ class BrowserActivity : AppCompatActivity() {
                         val vx = tracker?.xVelocity ?: 0f
                         tracker?.recycle()
                         velocityTracker = null
-                        if (dragging && selectable) {
+                        if (longPressFired) {
+                            // 长按已在按住阶段触发，松手不再处理为单击
+                            true
+                        } else if (dragging && selectable) {
                             // 双向对称吸附：以按下时的状态为基准判断本次手势意图
                             // 收起态：左滑超过 28dp 或快速左扫 → 展开
                             // 展开态：右滑超过 28dp 或快速右扫 → 收起
@@ -707,16 +743,12 @@ class BrowserActivity : AppCompatActivity() {
                             adapter.notifyDataSetChanged()
                             true
                         } else {
-                            val longPress = System.currentTimeMillis() - downTime >= 500L
-                            if (longPress && selectable) {
-                                enterSelectionMode(file)
-                            } else if (!dragging) {
-                                onItemClicked(file)
-                            }
+                            if (!dragging) onItemClicked(file)
                             false
                         }
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        cancelLongPress()
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                         v.isPressed = false
                         velocityTracker?.recycle()
@@ -739,6 +771,14 @@ class BrowserActivity : AppCompatActivity() {
             when {
                 file.isDir -> loadDir(file.path)
                 isDownloadable(file) && selectionMode -> toggle(file)
+                file.isVideo -> {
+                    // 单击视频直接打开预览；长按仍是选择模式
+                    startActivity(Intent(this@BrowserActivity, PreviewActivity::class.java).apply {
+                        putExtra(PreviewActivity.EXTRA_PATH, file.path)
+                        putExtra(PreviewActivity.EXTRA_NAME, file.name)
+                        putExtra(PreviewActivity.EXTRA_SIZE, file.size)
+                    })
+                }
                 isDownloadable(file) -> toast("长按文件进入选择模式")
                 else -> toast("返回上一级请点左上角「‹」按钮")
             }
@@ -768,6 +808,36 @@ class BrowserActivity : AppCompatActivity() {
                     } catch (e: Exception) { false }
                     withUi {
                         toast(if (ok) "已删除 ${file.name}" else "删除失败：服务端不支持或文件被占用")
+                        loadDir(currentPath)
+                    }
+                }
+            }
+            .show()
+    }
+
+    /** 批量删除选中文件：先确认，再逐个执行 DELE，完成后刷新并退出选择模式 */
+    private fun confirmDeleteSelected() {
+        val files = selected.values.toList()
+        if (files.isEmpty()) {
+            toast("请先勾选要删除的文件")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("批量删除")
+            .setMessage("确定删除选中的 ${files.size} 个文件？此操作不可撤销。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("删除") { _, _ ->
+                tvDownloadStatus.text = "正在删除 ${files.size} 个文件…"
+                lifecycleScope.launch(Dispatchers.IO) {
+                    var okCount = 0
+                    var failCount = 0
+                    for (f in files) {
+                        val ok = try { FtpRepo.deleteFile(f.path) } catch (_: Exception) { false }
+                        if (ok) okCount++ else failCount++
+                    }
+                    withUi {
+                        toast("已删除 $okCount 个" + if (failCount > 0) "，失败 $failCount 个" else "")
+                        exitSelectionMode()
                         loadDir(currentPath)
                     }
                 }

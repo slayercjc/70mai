@@ -6,7 +6,7 @@
     android:orientation="vertical"
     android:background="#FFFFFF">
 
-    <!-- 蓝色圆角卡片标题栏：左上角 < 返回图标 -->
+    <!-- 标题栏：左上角图形化返回箭头 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -65,8 +65,9 @@
         android:textColor="#BF360C"
         android:textSize="13sp" />
 
-    <!-- 存储位置快捷切换：一键进入内部存储 / SD 卡 -->
+    <!-- 存储位置小胶囊：仅探测到真实存储卷才显示 -->
     <LinearLayout
+        android:id="@+id/storage_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -76,9 +77,9 @@
 
         <Button
             android:id="@+id/btn_internal"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="96dp"
             android:visibility="gone"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
@@ -88,10 +89,10 @@
 
         <Button
             android:id="@+id/btn_sdcard"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:minWidth="96dp"
             android:layout_marginLeft="8dp"
-            android:layout_weight="1"
             android:visibility="gone"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
@@ -100,8 +101,9 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- 操作按钮：一行三个，均匀分布 -->
+    <!-- 普通模式操作行：搜视频 / 上传 -->
     <LinearLayout
+        android:id="@+id/row_normal_actions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -121,29 +123,51 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btn_select_all"
+            android:id="@+id/btn_upload"
             android:layout_width="0dp"
             android:layout_height="42dp"
             android:layout_marginLeft="8dp"
             android:layout_weight="1"
             android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="全选"
+            android:text="↑ 上传"
+            android:textColor="#D84315"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 选择模式操作行：全选 / 取消全选 / 取消 -->
+    <LinearLayout
+        android:id="@+id/row_selection_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="10dp"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/btn_select_all"
+            android:layout_width="0dp"
+            android:layout_height="42dp"
+            android:layout_weight="1.4"
+            android:background="@drawable/bg_btn_secondary"
+            app:backgroundTint="@null"
+            android:text="全选 / 取消全选"
             android:textColor="#D84315"
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btn_upload"
+            android:id="@+id/btn_cancel_selection"
             android:layout_width="0dp"
             android:layout_height="42dp"
             android:layout_marginLeft="8dp"
-            android:layout_weight="1.2"
-            android:background="@drawable/bg_btn_primary"
+            android:layout_weight="0.7"
+            android:background="@drawable/bg_btn_secondary"
             app:backgroundTint="@null"
-            android:text="↑ 上传"
-            android:textColor="#FFFFFF"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:text="取消"
+            android:textColor="#607D8B"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 文件列表 -->
@@ -160,7 +184,7 @@
         android:paddingLeft="8dp"
         android:paddingRight="8dp" />
 
-    <!-- 底部操作栏 -->
+    <!-- 底部操作栏：状态 + 下载/删除同一行 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -172,20 +196,42 @@
             android:id="@+id/tv_download_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="点文件勾选下载，点文件夹进入"
+            android:text="长按文件进入选择模式，左滑可删除"
             android:textColor="#546E7A"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btn_download"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_btn_primary"
-            app:backgroundTint="@null"
-            android:text="下载选中 (0)"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btn_download"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1.5"
+                android:enabled="false"
+                android:background="@drawable/bg_btn_primary"
+                app:backgroundTint="@null"
+                android:text="选择文件后下载"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_delete_selected"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginLeft="10dp"
+                android:layout_weight="1"
+                android:visibility="gone"
+                android:background="@drawable/bg_btn_danger_outline"
+                app:backgroundTint="@null"
+                android:text="删除选中"
+                android:textColor="#C62828"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

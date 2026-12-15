@@ -669,7 +669,8 @@ class BrowserActivity : AppCompatActivity() {
             var velocityTracker: VelocityTracker? = null
 
             fun cancelLongPress() {
-                longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+                val r = longPressRunnable
+                if (r != null) longPressHandler.removeCallbacks(r)
                 longPressRunnable = null
             }
 

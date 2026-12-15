@@ -53,7 +53,6 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var tvTitle: TextView
     private var player: ExoPlayer? = null
     private var bufferJob: Job? = null
-    private var probeJob: Job? = null
     private var cancelled = false
 
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -329,36 +328,27 @@ class PreviewActivity : AppCompatActivity() {
     }
 
     /**
-     * 播放本地文件。关键：先异步读出真实时长并注入 MediaItem。
-     * TS 没有 moov，ExoPlayer 默认 duration=TIME_UNSET，进度条会被禁用；
-     * 注入 duration 后 seek bar 启用，且 TsExtractor 本身支持 seekTo，拖动即可跳转。
-     * 探测放在 IO 线程，避免大文件遍历时间戳时卡住界面。
+     * 播放本地文件。
+     * 转封装成功的 MP4 自带 moov 时长索引，进度条天然可拖；
+     * 转封装失败回退的 TS 没有索引，进度条会被禁用，此时用 Toast 明确告知，避免用户困惑。
      */
     private fun playLocal(file: File) {
+        loadingLayer.visibility = View.GONE
         errorLayer.visibility = View.GONE
-        loadingLayer.visibility = View.VISIBLE
-        tvLoading.text = "正在准备播放…"
-        tvLoadingSub.text = "即将可以拖动进度"
         player?.release()
-        player = null
-        probeJob?.cancel()
-        probeJob = lifecycleScope.launch(Dispatchers.IO) {
-            val durationMs = probeDurationMs(file)
-            withContext(Dispatchers.Main) {
-                if (cancelled || isDestroyed) return@withContext
-                val p = ExoPlayer.Builder(this@PreviewActivity).build()
-                player = p
-                playerView.player = p
-                val builder = MediaItem.Builder().setUri(Uri.fromFile(file))
-                if (durationMs > 0L) builder.setDurationMs(durationMs)
-                p.setMediaItem(builder.build())
-                p.prepare()
-                p.playWhenReady = true
-                loadingLayer.visibility = View.GONE
-                val mode = if (file.name.endsWith(".mp4", ignoreCase = true)) "已优化，可拖动进度" else "原格式播放（进度可能不准）"
-                Toast.makeText(this@PreviewActivity, mode, Toast.LENGTH_SHORT).show()
-            }
+        player = ExoPlayer.Builder(this).build().also { p ->
+            player = p
+            playerView.player = p
+            p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            p.prepare()
+            p.playWhenReady = true
         }
+        val optimized = file.name.endsWith(".mp4", ignoreCase = true)
+        Toast.makeText(
+            this,
+            if (optimized) "已优化，进度条可拖动" else "原格式播放，此视频暂不支持拖动进度",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     /** 顶部「下载」：复用现有下载服务，把当前视频存进相册 */
@@ -384,7 +374,6 @@ class PreviewActivity : AppCompatActivity() {
     override fun onDestroy() {
         cancelled = true
         bufferJob?.cancel()
-        probeJob?.cancel()
         player?.release()
         player = null
         super.onDestroy()

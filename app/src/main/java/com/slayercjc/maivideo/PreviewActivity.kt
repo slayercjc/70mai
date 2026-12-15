@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
@@ -73,6 +74,17 @@ class PreviewActivity : AppCompatActivity() {
     private var progressRunnable: Runnable? = null
     private var seekingByUser = false
 
+    /**
+     * 拖动时真正要跳转的目标位置（毫秒）。
+     *
+     * 背景：Media3 的 seekTo() 依赖播放器自己的 timeline 时长。
+     * 当时长是 TIME_UNSET（TS 无固定索引、或刚 prepare 尚未 READY）时，
+     * 直接 seekTo(探测时长对应的毫秒) 会被 clamp 到 0，表现为「一松手弹回 00:00」。
+     * 这里把目标暂存，等 STATE_READY 拿到播放器真实时长后按比例换算再跳。
+     */
+    private var pendingSeekRatio = -1f
+    private var seekSettleUntilMs = 0L
+
     private val cfg by lazy { FtpRepo.loadConfig(this) }
     private lateinit var remotePath: String
     private lateinit var fileName: String
@@ -132,7 +144,9 @@ class PreviewActivity : AppCompatActivity() {
             }
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 seekingByUser = false
-                player?.seekTo((sb?.progress ?: 0).toLong())
+                val max = (sb?.max ?: 1).coerceAtLeast(1)
+                val ratio = (sb?.progress ?: 0).toFloat() / max
+                requestSeek(ratio)
             }
         })
 
@@ -153,13 +167,41 @@ class PreviewActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 按比例跳转。SeekBar 的 max 来自探测时长，可能和播放器 timeline 时长不一致，
+     * 因此必须用 ratio 换算，而不是把 progress 当毫秒直接 seekTo。
+     */
+    private fun requestSeek(ratio: Float) {
+        val p = player
+        val r = ratio.coerceIn(0f, 1f)
+        // 冻结轮询 800ms：seekTo 是异步的，期间 currentPosition 还是旧值，
+        // 若不冻结，UI 会在 250ms 内被刷回拖动前的位置（看起来像没跳）。
+        seekSettleUntilMs = SystemClock.elapsedRealtime() + 800L
+        tvCurrent.text = formatTime((r * seekBar.max).toLong())
+
+        if (p == null) {
+            pendingSeekRatio = r
+            return
+        }
+        val duration = p.duration
+        if (duration > 0L && duration != Long.MIN_VALUE + 1L) {
+            pendingSeekRatio = -1f
+            p.seekTo((r * duration).toLong().coerceIn(0L, duration))
+        } else {
+            // 时长未知：先存比例，等 STATE_READY 时再按真实时长跳转
+            pendingSeekRatio = r
+        }
+    }
+
     /** 每 250ms 同步播放进度到自定义 SeekBar */
     private fun startProgressLoop() {
         stopProgressLoop()
         val r = object : Runnable {
             override fun run() {
                 val p = player
-                if (p != null && !seekingByUser) {
+                if (p != null && !seekingByUser &&
+                    SystemClock.elapsedRealtime() >= seekSettleUntilMs
+                ) {
                     val pos = p.currentPosition.coerceIn(0L, seekBar.max.toLong())
                     seekBar.progress = pos.toInt()
                     tvCurrent.text = formatTime(pos)
@@ -449,6 +491,8 @@ class PreviewActivity : AppCompatActivity() {
 
         player?.release()
         stopProgressLoop()
+        pendingSeekRatio = -1f
+        seekSettleUntilMs = 0L
         val p = ExoPlayer.Builder(this).build()
         player = p
         playerView.player = p
@@ -477,6 +521,27 @@ class PreviewActivity : AppCompatActivity() {
                 btnPlayPause.setImageResource(
                     if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
                 )
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState != Player.STATE_READY) return
+                // 播放器时长就绪后，用真实时长同步上限，避免探测时长与 timeline 不一致
+                val d = p.duration
+                if (d > 0L && d != Long.MIN_VALUE + 1L) {
+                    seekBar.max = d.toInt()
+                    tvDuration.text = formatTime(d)
+                }
+                // 兑现拖动时暂存的跳转
+                val ratio = pendingSeekRatio
+                if (ratio >= 0f) {
+                    pendingSeekRatio = -1f
+                    seekSettleUntilMs = SystemClock.elapsedRealtime() + 800L
+                    val known = d > 0L && d != Long.MIN_VALUE + 1L
+                    val target = if (known) (ratio * d).toLong()
+                                 else (ratio * seekBar.max).toLong()
+                    val upper = if (known) d else seekBar.max.toLong()
+                    p.seekTo(target.coerceIn(0L, upper))
+                }
             }
         })
         p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))

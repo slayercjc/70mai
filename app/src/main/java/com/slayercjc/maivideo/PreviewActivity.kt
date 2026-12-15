@@ -1,6 +1,9 @@
 package com.slayercjc.maivideo
 
 import android.content.Intent
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -22,6 +25,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
@@ -99,6 +103,94 @@ class PreviewActivity : AppCompatActivity() {
         return File(dir, "${cacheKey()}.$ext")
     }
 
+    /** TS/TSV 等流格式没有 moov 索引，播放器无法拖动进度；转封装成 MP4 后可正常 seek */
+    private fun isStreamFormat(name: String): Boolean =
+        name.substringAfterLast('.').lowercase() in setOf("ts", "tsv", "m2ts", "mts")
+
+    /** 转封装后的 MP4 缓存文件 */
+    private fun remuxedFile(): File {
+        val dir = File(cacheDir, "preview")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "${cacheKey()}.mp4")
+    }
+
+    /**
+     * 无损转封装：TS -> MP4，只换容器不重新编码，速度取决于存储吞吐。
+     * 用 MediaExtractor + MediaMuxer（系统 API，无额外依赖）。
+     * 成功返回 true；任何异常返回 false，调用方回退直接播放原 TS。
+     */
+    private fun remuxToMp4(src: File, dst: File, onProgress: (Int) -> Unit): Boolean {
+        val extractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        try {
+            extractor.setDataSource(src.absolutePath)
+            val fmt = android.media.MediaFormat.KEY_MIME
+            // 只保留系统 MP4 封装器支持的视频/音频轨；不支持的轨会被跳过
+            val srcToDst = HashMap<Int, Int>()
+            val formats = ArrayList<android.media.MediaFormat>()
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(fmt) ?: continue
+                if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    extractor.selectTrack(i)
+                    srcToDst[i] = formats.size
+                    formats.add(format)
+                }
+            }
+            if (formats.isEmpty()) return false
+
+            // 求最小时间戳：TS 的 PTS 通常不从 0 开始，直接写入会导致 MP4 开头黑屏/时长偏长
+            var basePts = Long.MAX_VALUE
+            while (true) {
+                if (extractor.sampleTrackIndex < 0) break
+                val pts = extractor.sampleTime
+                if (pts >= 0 && pts < basePts) basePts = pts
+                extractor.advance()
+            }
+            if (basePts == Long.MAX_VALUE) basePts = 0L
+            extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+            if (dst.exists()) dst.delete()
+            muxer = MediaMuxer(dst.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            for (f in formats) muxer.addTrack(f)
+            muxer.start()
+
+            val buffer: ByteBuffer = ByteBuffer.allocateDirect(512 * 1024)
+            val info = MediaCodec.BufferInfo()
+            val total = src.length().coerceAtLeast(1L)
+            var lastPct = -1
+            while (true) {
+                val srcTrack = extractor.sampleTrackIndex
+                if (srcTrack < 0) break
+                val dstTrack = srcToDst[srcTrack]
+                if (dstTrack == null) {
+                    extractor.advance()
+                    continue
+                }
+                buffer.clear()
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) break
+                val pts = (extractor.sampleTime - basePts).coerceAtLeast(0L)
+                info.set(0, size, pts, extractor.sampleFlags)
+                muxer.writeSampleData(dstTrack, buffer, info)
+                extractor.advance()
+                val pct = (extractor.sampleOffset * 100 / total).toInt().coerceIn(0, 100)
+                if (pct != lastPct) {
+                    lastPct = pct
+                    onProgress(pct)
+                }
+            }
+            muxer.stop()
+            return dst.length() > 0
+        } catch (e: Exception) {
+            if (dst.exists()) dst.delete()
+            return false
+        } finally {
+            try { muxer?.release() } catch (_: Exception) {}
+            extractor.release()
+        }
+    }
+
     private fun startBuffer(force: Boolean) {
         cancelled = false
         errorLayer.visibility = View.GONE
@@ -106,12 +198,15 @@ class PreviewActivity : AppCompatActivity() {
         tvLoading.text = "正在缓冲视频…"
         tvLoadingSub.text = "正在从后视镜读取，请稍候"
 
-        val file = cacheFile()
-        // 命中缓存：大小一致（或远程大小未知但文件非空）直接播放
-        val hit = file.exists() && file.length() > 0 &&
-            (remoteSize <= 0 || file.length() == remoteSize)
-        if (hit && !force) {
-            playLocal(file)
+        val src = cacheFile()
+        val mp4 = remuxedFile()
+        val needRemux = isStreamFormat(src.name)
+        // 命中缓存：TS 优先播已转好的 MP4；其他格式按大小校验后直接播
+        val hitMp4 = needRemux && mp4.exists() && mp4.length() > 0
+        val hitSrc = src.exists() && src.length() > 0 &&
+            (remoteSize <= 0 || src.length() == remoteSize)
+        if (!force && (hitMp4 || (!needRemux && hitSrc))) {
+            playLocal(if (hitMp4) mp4 else src)
             return
         }
 
@@ -120,7 +215,7 @@ class PreviewActivity : AppCompatActivity() {
             try {
                 // 确保连接可用
                 try { FtpRepo.connect(cfg) } catch (_: Exception) {}
-                val out = BufferedOutputStream(FileOutputStream(file))
+                val out = BufferedOutputStream(FileOutputStream(src))
                 var lastPct = -1
                 FtpRepo.download(
                     remotePath = remotePath,
@@ -143,8 +238,28 @@ class PreviewActivity : AppCompatActivity() {
                     },
                     shouldCancel = { cancelled || !isActive }
                 )
+                if (cancelled || src.length() <= 0L) return@launch
+
+                // 流格式转封装：让进度条可拖动；失败则回退直接播放原文件
+                val toPlay: File = if (needRemux) {
+                    withContext(Dispatchers.Main) {
+                        tvLoading.text = "正在转换格式…"
+                        tvLoadingSub.text = "转换为可拖动进度，请稍候"
+                    }
+                    val ok = remuxToMp4(src, mp4) { pct ->
+                        lifecycleScope.launch(Dispatchers.Main) {
+                            tvLoading.text = "正在转换格式… $pct%"
+                        }
+                    }
+                    // 转换成功后删掉原 TS，避免缓存占两份空间
+                    if (ok && mp4.length() > 0) {
+                        try { src.delete() } catch (_: Exception) {}
+                        mp4
+                    } else src
+                } else src
+
                 withContext(Dispatchers.Main) {
-                    if (!cancelled && file.length() > 0) playLocal(file)
+                    if (!cancelled && toPlay.length() > 0) playLocal(toPlay)
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

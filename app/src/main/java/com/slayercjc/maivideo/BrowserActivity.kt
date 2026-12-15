@@ -40,6 +40,8 @@ class BrowserActivity : AppCompatActivity() {
     private var listIsScrolling = false
 
     private var currentPath = "/"
+    /** 是否处于「搜视频（递归）」视图：返回时先退回普通目录浏览，而不是直接退出页面 */
+    private var videoSearchMode = false
     private val items = mutableListOf<FtpRepo.RemoteFile>()
     private val selected = linkedMapOf<String, FtpRepo.RemoteFile>()
     private val cfg by lazy { FtpRepo.loadConfig(this) }
@@ -159,15 +161,7 @@ class BrowserActivity : AppCompatActivity() {
         // 从 FTP 根目录开始，可自由浏览所有目录
         loadDir("/")
 
-        findViewById<View>(R.id.btn_up).setOnClickListener {
-            if (selectionMode || swipedPath != null) {
-                exitSelectionMode()
-            } else if (currentPath == "/") {
-                toast("已经在根目录了")
-            } else {
-                loadDir(parentOf(currentPath))
-            }
-        }
+        findViewById<View>(R.id.btn_up).setOnClickListener { navigateBack() }
         val btnInternal = findViewById<View>(R.id.btn_internal)
         val btnSdcard = findViewById<View>(R.id.btn_sdcard)
         // 与 ES 一致：先隐藏，探测到真实存在的存储卷才显示
@@ -328,6 +322,7 @@ class BrowserActivity : AppCompatActivity() {
                 val list = FtpRepo.list(path)
                 withUi {
                     currentPath = path
+                    videoSearchMode = false
                     items.clear()
                     items.addAll(list)
                     exitSelectionMode(notify = false) // 换目录重置选择模式与勾选，避免误下
@@ -351,6 +346,7 @@ class BrowserActivity : AppCompatActivity() {
             try {
                 val list = FtpRepo.collectVideos(root, maxDepth = 6)
                 withUi {
+                    videoSearchMode = true
                     items.clear()
                     items.addAll(list)
                     exitSelectionMode(notify = false)
@@ -511,7 +507,12 @@ class BrowserActivity : AppCompatActivity() {
         uploadDialogView = null
     }
 
-    override fun onBackPressed() {
+    /**
+     * 返回逻辑：手势返回与左上角 ‹ 按钮共用，按优先级逐步回退，不再一步退回连接页。
+     * 上传/下载中 → 取消；选择/左滑态 → 退出选择；搜视频结果 → 退回普通目录浏览；
+     * 非根目录 → 返回上级；根目录 → 才退出到连接页。
+     */
+    private fun navigateBack() {
         if (isUploading && uploadDialog?.isShowing == true) {
             cancelUpload()
             return
@@ -524,7 +525,27 @@ class BrowserActivity : AppCompatActivity() {
             exitSelectionMode()
             return
         }
-        super.onBackPressed()
+        if (videoSearchMode) {
+            loadDir(currentPath)
+            return
+        }
+        if (currentPath == "/") {
+            toast("已经在根目录了，按返回键退出")
+            return
+        }
+        loadDir(parentOf(currentPath))
+    }
+
+    override fun onBackPressed() {
+        // 根目录时仍允许系统返回退出页面，避免卡在浏览页出不去
+        if (currentPath == "/" && !selectionMode && swipedPath == null && !videoSearchMode &&
+            !(isUploading && uploadDialog?.isShowing == true) &&
+            !(isDownloading && downloadDialog?.isShowing == true)
+        ) {
+            super.onBackPressed()
+            return
+        }
+        navigateBack()
     }
 
     override fun onDestroy() {

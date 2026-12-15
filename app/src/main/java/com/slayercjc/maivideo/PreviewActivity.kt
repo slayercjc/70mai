@@ -1,20 +1,25 @@
 package com.slayercjc.maivideo
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.FrameLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -51,9 +56,22 @@ class PreviewActivity : AppCompatActivity() {
     private lateinit var tvLoadingSub: TextView
     private lateinit var tvError: TextView
     private lateinit var tvTitle: TextView
+    // 自定义控制栏
+    private lateinit var controlBar: View
+    private lateinit var seekBar: SeekBar
+    private lateinit var tvCurrent: TextView
+    private lateinit var tvDuration: TextView
+    private lateinit var btnPlayPause: ImageButton
+    private lateinit var btnFullscreen: ImageButton
+
     private var player: ExoPlayer? = null
     private var bufferJob: Job? = null
     private var cancelled = false
+
+    // 进度轮询：绕开 Media3 默认控制器的 duration 依赖
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var progressRunnable: Runnable? = null
+    private var seekingByUser = false
 
     private val cfg by lazy { FtpRepo.loadConfig(this) }
     private lateinit var remotePath: String
@@ -82,11 +100,87 @@ class PreviewActivity : AppCompatActivity() {
         tvTitle = findViewById(R.id.tv_title)
         tvTitle.text = fileName
 
+        controlBar = findViewById(R.id.control_bar)
+        seekBar = findViewById(R.id.seek_bar)
+        tvCurrent = findViewById(R.id.tv_current)
+        tvDuration = findViewById(R.id.tv_duration)
+        btnPlayPause = findViewById(R.id.btn_play_pause)
+        btnFullscreen = findViewById(R.id.btn_fullscreen)
+
         findViewById<ImageButton>(R.id.btn_back).setOnClickListener { finish() }
         findViewById<Button>(R.id.btn_retry).setOnClickListener { startBuffer(force = true) }
         findViewById<Button>(R.id.btn_download).setOnClickListener { downloadCurrent() }
 
+        setupControls()
+
         startBuffer(force = false)
+    }
+
+    /** 自定义控制器：播放/暂停、拖动进度、时间显示、全屏、点击画面切换显隐 */
+    private fun setupControls() {
+        btnPlayPause.setOnClickListener {
+            val p = player ?: return@setOnClickListener
+            if (p.isPlaying) p.pause() else p.play()
+        }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) tvCurrent.text = formatTime(progress.toLong())
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                seekingByUser = true
+            }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                seekingByUser = false
+                player?.seekTo((sb?.progress ?: 0).toLong())
+            }
+        })
+
+        btnFullscreen.setOnClickListener {
+            val landscape = requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            requestedOrientation = if (landscape) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+
+        // 点画面切换控制栏显隐
+        playerView.setOnClickListener {
+            val show = controlBar.visibility != View.VISIBLE
+            controlBar.visibility = if (show) View.VISIBLE else View.GONE
+            findViewById<View>(R.id.top_bar).visibility = if (show) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** 每 250ms 同步播放进度到自定义 SeekBar */
+    private fun startProgressLoop() {
+        stopProgressLoop()
+        val r = object : Runnable {
+            override fun run() {
+                val p = player
+                if (p != null && !seekingByUser) {
+                    val pos = p.currentPosition.coerceIn(0L, seekBar.max.toLong())
+                    seekBar.progress = pos.toInt()
+                    tvCurrent.text = formatTime(pos)
+                }
+                uiHandler.postDelayed(this, 250L)
+            }
+        }
+        progressRunnable = r
+        uiHandler.post(r)
+    }
+
+    private fun stopProgressLoop() {
+        progressRunnable?.let { uiHandler.removeCallbacks(it) }
+        progressRunnable = null
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        return "%02d:%02d".format(m, s)
     }
 
     /** 缓存 key：host + port + 路径 + 大小，避免同名文件串缓存 */
@@ -121,6 +215,21 @@ class PreviewActivity : AppCompatActivity() {
      */
     private fun probeDurationMs(file: File): Long {
         if (!file.exists() || file.length() <= 0L) return 0L
+        // MP4 有 moov 索引，MediaMetadataRetriever 可秒读时长
+        if (file.name.endsWith(".mp4", ignoreCase = true)) {
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(file.absolutePath)
+                val ms = retriever.extractMetadata(
+                    android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+                )?.toLongOrNull() ?: 0L
+                if (ms > 0L) return ms
+            } catch (_: Exception) {
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
+        }
+        // TS 等流格式没有 moov，扫描所有 sample 时间戳取最大值
         val ex = MediaExtractor()
         try {
             ex.setDataSource(file.absolutePath)
@@ -329,24 +438,55 @@ class PreviewActivity : AppCompatActivity() {
 
     /**
      * 播放本地文件。
-     * 转封装成功的 MP4 自带 moov 时长索引，进度条天然可拖；
-     * 转封装失败回退的 TS 没有索引，进度条会被禁用，此时用 Toast 明确告知，避免用户困惑。
+     * 用 probeDurationMs 扫描真实时长驱动自定义 SeekBar，完全绕开 Media3 默认控制器
+     * 在 duration=UNSET 时禁用进度条的限制；拖动直接 seekTo，MP4/TS 均可跳转。
      */
     private fun playLocal(file: File) {
         loadingLayer.visibility = View.GONE
         errorLayer.visibility = View.GONE
+        controlBar.visibility = View.VISIBLE
+        findViewById<View>(R.id.top_bar).visibility = View.VISIBLE
+
         player?.release()
-        player = ExoPlayer.Builder(this).build().also { p ->
-            player = p
-            playerView.player = p
-            p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-            p.prepare()
-            p.playWhenReady = true
+        stopProgressLoop()
+        val p = ExoPlayer.Builder(this).build()
+        player = p
+        playerView.player = p
+
+        // 时长探测放 IO 线程，避免大文件扫描卡界面
+        lifecycleScope.launch(Dispatchers.IO) {
+            val durationMs = probeDurationMs(file)
+            withContext(Dispatchers.Main) {
+                if (cancelled || isDestroyed) return@withContext
+                if (durationMs > 0L) {
+                    seekBar.max = durationMs.toInt()
+                    tvDuration.text = formatTime(durationMs)
+                } else {
+                    // 时长读不到时给个占位，仍允许拖动做粗略跳转
+                    seekBar.max = 100
+                    tvDuration.text = "--:--"
+                }
+                seekBar.progress = 0
+                tvCurrent.text = "00:00"
+                startProgressLoop()
+            }
         }
+
+        p.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                btnPlayPause.setImageResource(
+                    if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                )
+            }
+        })
+        p.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        p.prepare()
+        p.playWhenReady = true
+
         val optimized = file.name.endsWith(".mp4", ignoreCase = true)
         Toast.makeText(
             this,
-            if (optimized) "已优化，进度条可拖动" else "原格式播放，此视频暂不支持拖动进度",
+            if (optimized) "已优化，进度条可拖动" else "可拖动进度条跳转",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -374,6 +514,7 @@ class PreviewActivity : AppCompatActivity() {
     override fun onDestroy() {
         cancelled = true
         bufferJob?.cancel()
+        stopProgressLoop()
         player?.release()
         player = null
         super.onDestroy()

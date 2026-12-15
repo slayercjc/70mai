@@ -159,6 +159,7 @@ class PreviewActivity : AppCompatActivity() {
             val info = MediaCodec.BufferInfo()
             val total = src.length().coerceAtLeast(1L)
             var lastPct = -1
+            var written = 0L
             while (true) {
                 val srcTrack = extractor.sampleTrackIndex
                 if (srcTrack < 0) break
@@ -173,8 +174,9 @@ class PreviewActivity : AppCompatActivity() {
                 val pts = (extractor.sampleTime - basePts).coerceAtLeast(0L)
                 info.set(0, size, pts, extractor.sampleFlags)
                 muxer.writeSampleData(dstTrack, buffer, info)
+                written += size
                 extractor.advance()
-                val pct = (extractor.sampleOffset * 100 / total).toInt().coerceIn(0, 100)
+                val pct = (written * 100 / total).toInt().coerceIn(0, 100)
                 if (pct != lastPct) {
                     lastPct = pct
                     onProgress(pct)

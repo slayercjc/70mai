@@ -35,12 +35,29 @@ jobs:
       - name: 赋予 gradlew 执行权限
         run: chmod +x ./gradlew
 
-      - name: 编译 Debug APK
+      - name: 编译 Debug APK（限流自动重试）
         id: build
         run: |
           set +e
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
-          RC=${PIPESTATUS[0]}
+          RC=1
+          for attempt in 1 2 3; do
+            echo "=== 编译尝试 $attempt / 3 ==="
+            ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+            RC=${PIPESTATUS[0]}
+            if [ "$RC" -eq 0 ]; then
+              break
+            fi
+            # 仅当失败由 Maven 限流(429)引起时才重试，编译错误直接退出
+            if grep -q "Received status code 429\|Too Many Requests\|Could not resolve all artifacts" build.log; then
+              echo "::warning::Maven 依赖下载被限流，等待后重试（第 $attempt 次）"
+              if [ "$attempt" -lt 3 ]; then
+                sleep $((attempt * 60))
+                continue
+              fi
+            else
+              break
+            fi
+          done
           set -e
           echo "编译退出码: $RC"
           if [ "$RC" -ne 0 ]; then

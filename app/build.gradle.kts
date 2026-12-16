@@ -13,6 +13,16 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        // libVLC 原生库仅打包手机主流 ARM ABI，避免 x86 版本让 APK 体积翻倍
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
+    }
+
+    packagingOptions {
+        // libVLC 自带多套 .so，保留首个即可，避免重复打包
+        pickFirst("lib/**/libc++_shared.so")
     }
 
     buildTypes {
@@ -36,9 +46,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("commons-net:commons-net:3.10.0")
-    // 视频预览：Media3 ExoPlayer + 自带控制器 UI（支持 TS/MP4）
-    val media3Version = "1.4.1"
-    implementation("androidx.media3:media3-exoplayer:$media3Version")
-    implementation("androidx.media3:media3-ui:$media3Version")
-    implementation("androidx.media3:media3-common:$media3Version")
+    // 视频预览：libVLC 内核 —— 内置 FFmpeg，可直接 demux 原始 TS 并支持进度拖动 + H.265 软解
+    implementation("org.videolan.android:libvlc-all:3.6.5")
 }

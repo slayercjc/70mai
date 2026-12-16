@@ -262,9 +262,14 @@ class PreviewActivity : AppCompatActivity() {
         return "%02d:%02d".format(m, s)
     }
 
-    /** 缓存 key：host+port+path+size 的 MD5，避免同名文件串缓存 */
+    /**
+     * 缓存 key：host+port+path 的 MD5。
+     * 刻意不含 size：录像文件录制中 size 会增长、FTP 列表 size 也可能有偏差，
+     * 带 size 会导致缓存频繁失效、每次打开都重新下载（缓冲变慢的根因之一）。
+     * 文件被同名替换的极端情况由「下载后覆盖写」兜底，不影响正确性。
+     */
     private fun cacheKey(): String {
-        val raw = "${cfg.host}|${cfg.port}|${remotePath}|${remoteSize}"
+        val raw = "${cfg.host}|${cfg.port}|${remotePath}"
         return MessageDigest.getInstance("MD5")
             .digest(raw.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -436,8 +441,8 @@ class PreviewActivity : AppCompatActivity() {
         val mp4 = remuxedFile()
         val needRemux = isStreamFormat(src.name)
         val hitMp4 = needRemux && mp4.exists() && mp4.length() > 0
-        val hitSrc = src.exists() && src.length() > 0 &&
-            (remoteSize <= 0 || src.length() == remoteSize)
+        // 不再要求 size 精确相等：录制中文件/FTP 列表 size 偏差会导致缓存反复失效
+        val hitSrc = src.exists() && src.length() > 0
         if (!force && (hitMp4 || (!needRemux && hitSrc))) {
             playLocal(if (hitMp4) mp4 else src)
             return

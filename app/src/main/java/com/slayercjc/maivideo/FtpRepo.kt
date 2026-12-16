@@ -55,6 +55,15 @@ object FtpRepo {
     @Volatile
     private var lastConfig: Config? = null
 
+    /**
+     * 是否有大文件传输（下载/上传）正在进行。
+     * 后视镜 FTP 服务端性能弱、连接数有限，缩略图拉取必须给主传输让路，
+     * 否则缩略图字节流会与缓冲/上传争抢带宽和 SD 卡 IO，导致两者一起变慢。
+     */
+    @Volatile
+    var transferInProgress: Boolean = false
+        private set
+
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("maivideo", Context.MODE_PRIVATE)
 
@@ -393,6 +402,7 @@ object FtpRepo {
             ?: throw IOException("无法读取远程文件：$remotePath")
         var transferred = 0L
         val buf = ByteArray(64 * 1024)
+        transferInProgress = true
         try {
             while (true) {
                 if (shouldCancel()) throw InterruptedException("已取消")
@@ -403,6 +413,7 @@ object FtpRepo {
                 onProgress(transferred)
             }
         } finally {
+            transferInProgress = false
             try { input.close() } catch (_: Exception) {}
             try { out.flush() } catch (_: Exception) {}
         }
@@ -433,6 +444,7 @@ object FtpRepo {
             ?: throw IOException("无法写入远程文件：$remotePath（可能是目录不可写或连接不稳定）")
         var transferred = 0L
         val buf = ByteArray(64 * 1024)
+        transferInProgress = true
         try {
             while (true) {
                 if (shouldCancel()) throw InterruptedException("已取消")
@@ -443,6 +455,7 @@ object FtpRepo {
                 onProgress(transferred)
             }
         } finally {
+            transferInProgress = false
             try { out.close() } catch (_: Exception) {}
         }
         if (!c.completePendingCommand()) {
@@ -455,6 +468,8 @@ object FtpRepo {
      * 只读取前 limit 字节就主动断开，避免把几百 MB 的录像整个拉下来。
      */
     fun fetchThumbnail(cfg: Config, remotePath: String, limit: Int = 512 * 1024): ByteArray {
+        // 主传输（缓冲/上传）进行中时直接让路，避免拖慢关键传输
+        if (transferInProgress) throw IOException("传输进行中，缩略图稍后再取")
         val c = FTPClient()
         c.connectTimeout = 8000
         c.defaultTimeout = 12000
@@ -473,6 +488,8 @@ object FtpRepo {
             val buf = ByteArray(16 * 1024)
             try {
                 while (out.size() < limit) {
+                    // 传输开始后立即中止缩略图，把带宽让给缓冲/上传
+                    if (transferInProgress) break
                     val want = minOf(buf.size, limit - out.size())
                     val n = input.read(buf, 0, want)
                     if (n <= 0) break

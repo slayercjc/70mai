@@ -31,7 +31,8 @@ object ThumbLoader {
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
     // 取帧失败的路径：本次会话内不再重试，避免滑过一次就白拉 4~12MB
     private val failed = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-    private val slots = Semaphore(2)
+    // 并发降到 1：后视镜 FTP 服务端连接能力弱，多连接并发会拖慢列表与主传输
+    private val slots = Semaphore(1)
 
     private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "bmp", "webp", "heic")
     private val VIDEO_EXT = setOf("mp4", "mov", "avi", "mkv", "ts", "3gp", "webm", "m4v")
@@ -81,8 +82,8 @@ object ThumbLoader {
         }
 
         val ext = file.name.substringAfterLast('.').lowercase()
-        // 视频首帧（尤其 TS）关键帧常靠后，取 4MB 提高解码成功率
-        val limitBytes = if (ext in VIDEO_EXT) 4 * 1024 * 1024 else 512 * 1024
+        // 视频缩略图压到 1.5MB：过大字节流会长时间占用弱 FTP 服务端，拖慢缓冲/上传
+        val limitBytes = if (ext in VIDEO_EXT) 1536 * 1024 else 256 * 1024
         val bytes = try {
             slots.acquire()
             try { FtpRepo.fetchThumbnail(cfg, file.path, limitBytes) } finally { slots.release() }
@@ -92,15 +93,9 @@ object ThumbLoader {
             if (ext in IMAGE_EXT) {
                 decodeImage(bytes)
             } else {
-                // 首帧解码失败时加大字节量再拉一次（8MB），尽量取到首帧
-                decodeVideo(bytes, ext, cacheDir) ?: run {
-                    val more = try {
-                        slots.acquire()
-                        try { FtpRepo.fetchThumbnail(cfg, file.path, 8 * 1024 * 1024) }
-                        finally { slots.release() }
-                    } catch (_: Exception) { null }
-                    if (more != null) decodeVideo(more, ext, cacheDir) else null
-                }
+                // 不再二次拉取 8MB：巨量字节流会霸占弱服务端，是缓冲/上传变慢的主因。
+                // 首帧解不出就记为失败（本次会话不再重试），优先保证主传输速度。
+                decodeVideo(bytes, ext, cacheDir)
             }
         } catch (_: Exception) { null } ?: return null
 

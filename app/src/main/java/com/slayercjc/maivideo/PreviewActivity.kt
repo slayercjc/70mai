@@ -79,7 +79,10 @@ class PreviewActivity : AppCompatActivity() {
     private var seekingByUser = false
 
     private var videoReady = false
-    private var pendingSeekRatio = -1f
+    // 进度条统一用 0~1000 比例刻度，时间由本地探测时长换算。
+    // 不依赖 libVLC 的 time/length 读数：TS 流上这两个值可能单位异常或不准，
+    // 会表现为时间显示成一长串数字、进度被错误比例刷回起点。
+    private var logicalPosition = 0f
     private var seekSettleUntilMs = 0L
     private var totalDurationMs = 0L
 
@@ -136,9 +139,7 @@ class PreviewActivity : AppCompatActivity() {
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
-                    val max = (sb?.max ?: 1).coerceAtLeast(1)
-                    val ratio = progress.toFloat() / max
-                    tvCurrent.text = formatTime((ratio * totalDurationMs).toLong())
+                    tvCurrent.text = formatTime((progress / 1000f * totalDurationMs).toLong())
                 }
             }
 
@@ -148,8 +149,7 @@ class PreviewActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 seekingByUser = false
-                val max = (sb?.max ?: 1).coerceAtLeast(1)
-                requestSeek((sb?.progress ?: 0).toFloat() / max)
+                requestSeek((sb?.progress ?: 0) / 1000f)
             }
         })
 
@@ -171,32 +171,32 @@ class PreviewActivity : AppCompatActivity() {
 
     /**
      * 按比例跳转（ratio ∈ [0,1]）。
-     * libVLC 的 seek 直接作用于 demux 层：mediaPlayer.time = 目标毫秒。
-     * 时长未就绪时先存比例，等 LengthChanged/Playing 拿到真实时长再兑现。
+     * 用 libVLC 的 position（0~1 浮点）而非 time：position 是比例，单位无关，
+     * 规避 TS 流 time/length 读数异常导致的错跳与进度回弹。
+     * 拖动后 2 秒内锁定逻辑位置，避免 VLC 尚未 commit 的旧读数把进度刷回起点。
      */
     private fun requestSeek(ratio: Float) {
-        val mp = player
         val r = ratio.coerceIn(0f, 1f)
-        if (mp == null || !videoReady || totalDurationMs <= 0L) {
-            pendingSeekRatio = r
-            tvCurrent.text = formatTime((r * totalDurationMs).toLong())
-            return
-        }
-        val target = (r * totalDurationMs).toLong().coerceIn(0L, totalDurationMs)
-        tvCurrent.text = formatTime(target)
-        seekSettleUntilMs = SystemClock.elapsedRealtime() + 600L
-        mp.time = target
+        logicalPosition = r
+        seekSettleUntilMs = SystemClock.elapsedRealtime() + 2000L
+        seekBar.progress = (r * 1000f).toInt().coerceIn(0, 1000)
+        tvCurrent.text = formatTime((r * totalDurationMs).toLong())
 
-        // 兜底：TS 某些片段 time seek 可能滞后，500ms 后用 position 再校一次
+        val mp = player
+        if (mp == null || !videoReady) return
+        mp.position = r
+
+        // TS demux 的 seek 可能滞后，600ms 后若 position 没跟上再补一次
         uiHandler.postDelayed({
             val cur = player ?: return@postDelayed
             if (seekingByUser) return@postDelayed
-            val actual = cur.time
-            if (actual >= 0L && kotlin.math.abs(actual - target) > 2000L) {
+            val p = cur.position
+            if (p in 0f..1f && kotlin.math.abs(p - r) > 0.03f) {
                 cur.position = r
-                seekSettleUntilMs = SystemClock.elapsedRealtime() + 600L
+                // 只延长、不缩短锁定窗口，避免提前解锁导致进度回弹
+                seekSettleUntilMs = maxOf(seekSettleUntilMs, SystemClock.elapsedRealtime() + 1200L)
             }
-        }, 500L)
+        }, 600L)
     }
 
     /** 每 250ms 同步 libVLC 的播放位置到自定义 SeekBar */
@@ -205,26 +205,14 @@ class PreviewActivity : AppCompatActivity() {
         val r = object : Runnable {
             override fun run() {
                 val mp = player
-                if (mp != null && videoReady && !seekingByUser &&
-                    SystemClock.elapsedRealtime() >= seekSettleUntilMs
-                ) {
-                    val pos = mp.time
-                    if (pos >= 0L) {
-                        val seekPos = if (totalDurationMs > 0L) {
-                            (pos.toDouble() / totalDurationMs * seekBar.max).toInt()
-                        } else {
-                            pos.toInt()
-                        }
-                        seekBar.progress = seekPos.coerceIn(0, seekBar.max)
-                        tvCurrent.text = formatTime(pos)
+                if (mp != null && videoReady && !seekingByUser) {
+                    // 锁定窗口结束后才跟随 VLC 的 position（比例值，单位无关）
+                    if (SystemClock.elapsedRealtime() >= seekSettleUntilMs) {
+                        val p = mp.position
+                        if (p in 0f..1f) logicalPosition = p
                     }
-                    // 时长可能播放后才拿到，持续校正
-                    val len = mp.length
-                    if (len > 0L && len != totalDurationMs) {
-                        totalDurationMs = len
-                        seekBar.max = len.toInt()
-                        tvDuration.text = formatTime(len)
-                    }
+                    seekBar.progress = (logicalPosition * 1000f).toInt().coerceIn(0, 1000)
+                    tvCurrent.text = formatTime((logicalPosition * totalDurationMs).toLong())
                 }
                 uiHandler.postDelayed(this, 250L)
             }
@@ -274,13 +262,16 @@ class PreviewActivity : AppCompatActivity() {
                 val mime = ex.getTrackFormat(i).getString(keyMime) ?: ""
                 if (mime.startsWith("video/") || mime.startsWith("audio/")) ex.selectTrack(i)
             }
+            var minUs = Long.MAX_VALUE
             var maxUs = 0L
             while (ex.sampleTrackIndex >= 0) {
                 val t = ex.sampleTime
                 if (t > maxUs) maxUs = t
+                if (t < minUs) minUs = t
                 ex.advance()
             }
-            return maxUs / 1000L
+            // TS 时间戳常不从 0 起，用「末尾 - 开头」得真实时长，避免虚高
+            return if (minUs in 0L..maxUs) (maxUs - minUs) / 1000L else 0L
         } catch (_: Exception) {
             return 0L
         } finally {
@@ -370,13 +361,13 @@ class PreviewActivity : AppCompatActivity() {
         findViewById<View>(R.id.top_bar).visibility = View.VISIBLE
 
         releasePlayer()
-        pendingSeekRatio = -1f
+        logicalPosition = 0f
         seekSettleUntilMs = 0L
         totalDurationMs = 0L
         seekBar.progress = 0
-        seekBar.max = 100
+        seekBar.max = 1000
         tvCurrent.text = "00:00"
-        tvDuration.text = "00:00"
+        tvDuration.text = "--:--"
 
         try {
             val options = arrayListOf(
@@ -397,17 +388,8 @@ class PreviewActivity : AppCompatActivity() {
             mp.setEventListener { event ->
                 when (event.type) {
                     MediaPlayer.Event.LengthChanged -> {
-                        val len = mp.length
-                        if (len > 0L) {
-                            totalDurationMs = len
-                            seekBar.max = len.toInt()
-                            tvDuration.text = formatTime(len)
-                            val ratio = pendingSeekRatio
-                            if (ratio >= 0f) {
-                                pendingSeekRatio = -1f
-                                mp.time = (ratio * len).toLong().coerceIn(0L, len)
-                            }
-                        }
+                        // 不使用 VLC 的 length：TS 流上它可能返回异常值（单位/数值），
+                        // 曾导致时间显示成一长串数字、进度比例失真。时长以本地探测值为准。
                     }
                     MediaPlayer.Event.Playing -> {
                         videoReady = true
@@ -427,14 +409,13 @@ class PreviewActivity : AppCompatActivity() {
             }
             mp.play()
 
-            // 时长兜底：VLC 迟迟拿不到 length 时用 MediaExtractor 探测初始化进度条
+            // 时长唯一来源：MediaExtractor 本地探测（毫秒），不受 VLC length 异常影响
             lifecycleScope.launch(Dispatchers.IO) {
                 val probe = probeDurationMs(file)
                 withContext(Dispatchers.Main) {
-                    if (cancelled || isDestroyed || totalDurationMs > 0L) return@withContext
+                    if (cancelled || isDestroyed) return@withContext
                     if (probe > 0L) {
                         totalDurationMs = probe
-                        seekBar.max = probe.toInt()
                         tvDuration.text = formatTime(probe)
                     } else {
                         tvDuration.text = "--:--"

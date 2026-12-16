@@ -5,12 +5,14 @@
     android:layout_height="match_parent"
     android:background="@android:color/black">
 
-    <!-- 视频画面：VideoView 内置 MediaPlayer，对本地文件按毫秒直接 seek，不依赖 Media3 的 Timeline/SeekMap -->
-    <VideoView
+    <!-- 视频画面：ExoPlayer 解码链路稳，能渲染后视镜 H.265/HEVC 录像；关闭默认控制器改用下方自定义栏 -->
+    <androidx.media3.ui.PlayerView
         android:id="@+id/player_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@android:color/black" />
+        android:background="@android:color/black"
+        app:use_controller="false"
+        app:resize_mode="fit" />
 
     <!-- 缓冲遮罩：下载到本地缓存期间显示 -->
     <FrameLayout
